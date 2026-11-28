@@ -71,7 +71,7 @@ public class UsuariosController : ControllerBase
     [HttpPost("{id}/forzar-restablecimiento")]
     public async Task<IActionResult> ForzarRestablecimiento(int id)
     {
-        Resultado r = await _admin.ForzarRestablecimientoAsync(id);
+        Resultado r = await _admin.ForzarRestablecimientoAsync(id, Administrador);
         return r.Exito ? Ok(new { mensaje = r.Mensaje }) : BadRequest(new { mensaje = r.Mensaje });
     }
 }
