@@ -317,6 +317,102 @@ Invoke-RestMethod "http://localhost:5262/api/reportes/solicitudes-permiso?desde=
 Invoke-RestMethod "http://localhost:5262/api/reportes/dias-por-estado?desde=2026-11-01&hasta=2026-11-15" -Headers @{ Authorization = "Bearer $token" }
 ```
 
+## Auditoría
+
+Cada operación sensible del sistema registra un paso en el historial de auditoría (`GET /api/auditoria`). El historial es de **solo adición**: no existe ninguna operación que lo edite o borre, y los registros sobreviven a un `docker compose down` (sin `-v`).
+
+### Qué guarda cada registro
+
+Cada registro contiene:
+
+| Campo | Descripción |
+|---|---|
+| `UsuarioId` | Quién realizó la acción (el usuario autenticado que hizo la petición). |
+| `Accion` | Nombre de la acción (`AprobarSolicitud`, `RechazarSolicitud`, `SubirDocumento`, `EliminarDocumento`, `CambiarRol`, `DesactivarUsuario`, `ReactivarUsuario`, `RestablecerContrasenaPropio`, `RestablecerContrasenaForzado`). |
+| `Entidad` | Sobre qué tipo de registro se actuó (`SolicitudPermiso`, `Documento`, `Usuario`). |
+| `EntidadId` | El identificador del registro afectado. |
+| `Fecha` | Fecha y hora en UTC en que se realizó la acción. |
+| `ValorAnterior` | Valor antes del cambio (o `(ninguno)` / `[oculto]` cuando no aplica). |
+| `ValorNuevo` | Valor después del cambio (o `[oculto]` para contraseñas). |
+
+**Importante:** el historial **nunca** guarda contraseñas, hashes, códigos de recuperación ni tokens. En los restablecimientos de contraseña ambos valores se registran como `[oculto]`.
+
+### Cómo provocar cada evento
+
+1. **Aprobar una solicitud** (`POST /api/permisos/{id}/aprobar`):
+   1. Inicia sesión como `Administrador`.
+   2. Envía `POST /api/permisos/{id}/aprobar`.
+   3. Se registra `AprobarSolicitud` sobre `SolicitudPermiso`, con el estado anterior y el nuevo (`Aplicada`).
+
+2. **Rechazar una solicitud** (`POST /api/permisos/{id}/rechazar`):
+   1. Inicia sesión como `Administrador`.
+   2. Envía `POST /api/permisos/{id}/rechazar` con `{ "motivo": "..." }`.
+   3. Se registra `RechazarSolicitud` sobre `SolicitudPermiso`, con el estado anterior y el nuevo (`Rechazada`).
+
+3. **Subir un documento** (`POST /api/documentos`):
+   1. Inicia sesión con cualquier usuario.
+   2. Envía `POST /api/documentos` con el archivo en el campo `archivo` (form-data).
+   3. Se registra `SubirDocumento` sobre `Documento`, con valor anterior `(ninguno)` y el nombre del archivo como valor nuevo.
+
+4. **Eliminar un documento** (`DELETE /api/documentos/{id}`):
+   1. Inicia sesión con el dueño del documento (o un `Administrador`).
+   2. Envía `DELETE /api/documentos/{id}`.
+   3. Se registra `EliminarDocumento` sobre `Documento`, con `False` → `True` (borrado lógico).
+
+5. **Cambiar el rol de un usuario** (`PUT /api/usuarios/{id}/rol`):
+   1. Inicia sesión como `Administrador`.
+   2. Envía `PUT /api/usuarios/{id}/rol` con `{ "rol": "Administrador" }`.
+   3. Se registra `CambiarRol` sobre `Usuario`, con el rol anterior y el nuevo.
+
+6. **Desactivar un usuario** (`POST /api/usuarios/{id}/desactivar`):
+   1. Inicia sesión como `Administrador`.
+   2. Envía `POST /api/usuarios/{id}/desactivar`.
+   3. Se registra `DesactivarUsuario` sobre `Usuario`, con `Activo = True` → `Activo = False`.
+
+7. **Reactivar un usuario** (`POST /api/usuarios/{id}/reactivar`):
+   1. Inicia sesión como `Administrador`.
+   2. Envía `POST /api/usuarios/{id}/reactivar`.
+   3. Se registra `ReactivarUsuario` sobre `Usuario`, con `Activo = False` → `Activo = True`.
+
+8. **Restablecer contraseña (como el propio usuario)** (`POST /api/contrasena/restablecer`):
+   1. Solicita un código con `POST /api/contrasena/recuperar` con `{ "correo": "..." }`.
+   2. Envía `POST /api/contrasena/restablecer` con `{ "codigo": "...", "claveNueva": "..." }`.
+   3. Se registra `RestablecerContrasenaPropio` sobre `Usuario`, con ambos valores `[oculto]`.
+
+9. **Restablecer contraseña (como Administrador)** (`POST /api/usuarios/{id}/forzar-restablecimiento`):
+   1. Inicia sesión como `Administrador`.
+   2. Envía `POST /api/usuarios/{id}/forzar-restablecimiento`.
+   3. Se registra `RestablecerContrasenaForzado` sobre `Usuario`, con ambos valores `[oculto]`.
+
+### Consultar el historial (`GET /api/auditoria`)
+
+Solo los `Administrador` pueden consultarlo. La fecha `hasta` incluye el día completo.
+
+Ejemplos en PowerShell (con el token de la sesión en `$token`):
+
+```powershell
+# Sin filtro: todo el historial
+Invoke-RestMethod "http://localhost:5262/api/auditoria" -Headers @{ Authorization = "Bearer $token" }
+
+# Filtrar por el usuario que actuó
+Invoke-RestMethod "http://localhost:5262/api/auditoria?usuarioId=2" -Headers @{ Authorization = "Bearer $token" }
+
+# Filtrar por entidad
+Invoke-RestMethod "http://localhost:5262/api/auditoria?entidad=Documento" -Headers @{ Authorization = "Bearer $token" }
+
+# Filtrar por rango de fechas (el día "hasta" se incluye completo)
+Invoke-RestMethod "http://localhost:5262/api/auditoria?desde=2026-11-01&hasta=2026-11-30" -Headers @{ Authorization = "Bearer $token" }
+```
+
+- Un usuario `Estandar` que consulte `GET /api/auditoria` recibe `403 Forbidden` `{ "mensaje": "No tienes permiso." }`.
+- Si `desde` es mayor que `hasta`, responde `400 BadRequest` `{ "mensaje": "La fecha desde no puede ser mayor que hasta." }`.
+
+### Persistencia del historial
+
+El historial no tiene operaciones de edición ni de borrado: solo se agregan registros. Los datos se guardan en la base de datos, por lo que sobreviven a un `docker compose down` (sin `-v`); solo se pierden si se usa `docker compose down -v` (que borra el volumen de datos).
+
+---
+
 ## Reglas de seguridad
 
 * **Contraseñas:** mínimo 8 caracteres, con al menos una letra y un número. Se guardan con hash BCrypt (con sal), nunca en texto plano.
@@ -525,6 +621,7 @@ Todas requieren sesión (`Authorization: Bearer <token>`). Los cuerpos van en el
 | Reportes | Implementado (`/api/reportes/solicitudes-permiso` y `/api/reportes/dias-por-estado` con agregación `GroupBy` en la base de datos; el Estándar solo ve sus datos y el Administrador ve todos) |
 | Frontend web (`FitTrack.Web`) | Implementado (React, Vite, Tailwind v4, React Router y Recharts) |
 | Contenedor Docker | Implementado (`docker compose up --build`) |
+| Auditoría | Implementado (`GET /api/auditoria`, historial de solo adición; solo Administrador; sobrevive a `docker compose down` sin `-v`) |
 
 ## Gestión de permisos
 
