@@ -1,4 +1,5 @@
-﻿using FitTrack.Core.Correos;
+﻿using FitTrack.Core.Auditoria;
+using FitTrack.Core.Correos;
 using FitTrack.Core.Documentos;
 using FitTrack.Core.Notificaciones;
 using FitTrack.Core.Permisos;
@@ -23,6 +24,7 @@ public class ContextoBD : DbContext
 
     public DbSet<Documento> Documentos => Set<Documento>();
     public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
+    public DbSet<RegistroAuditoria> RegistrosAuditoria => Set<RegistroAuditoria>();
 
     // Entidades de otros proyectos (como Negocio) que Core no puede ver directamente.
     // La Api las agrega al arrancar y aquí se registran como tablas.
