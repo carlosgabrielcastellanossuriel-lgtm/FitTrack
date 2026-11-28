@@ -62,6 +62,12 @@ public class ServicioDocumentos
         _db.Documentos.Add(documento);
         await _db.SaveChangesAsync();
 
+        // El Id del documento solo existe después de guardarlo, así que se registra
+        // el subida y se guarda de nuevo para que el registro quede en la base.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, usuario.Id, "SubirDocumento", "Documento", documento.Id, "(ninguno)", documento.Nombre);
+
+        await _db.SaveChangesAsync();
+
         return Resultado.Ok("Documento subido.");
     }
 
@@ -121,8 +127,15 @@ public class ServicioDocumentos
         if (documento.UsuarioId != usuario.Id && usuario.Rol != Rol.Administrador)
             return Resultado.Error("Documento no encontrado.");
 
+        // Guarda el valor anterior antes de cambiar el borrado lógico.
+        string eliminadoAnterior = documento.Eliminado.ToString();
+
         // Borrado lógico: el registro y el archivo siguen en disco, solo se marca.
         documento.Eliminado = true;
+
+        // Registra el borrado en la auditoría (RF-AUD-03) antes de guardar.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, usuario.Id, "EliminarDocumento", "Documento", documento.Id, eliminadoAnterior, documento.Eliminado.ToString());
+
         await _db.SaveChangesAsync();
 
         return Resultado.Ok("Documento eliminado.");

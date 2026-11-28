@@ -69,6 +69,9 @@ public class ServicioPermisos
         if (solicitud.SolicitanteId == admin.Id)
             return Resultado.Error("No puedes resolver tu propia solicitud.");
 
+        // Guarda el valor anterior antes de cambiar el estado de la solicitud.
+        string estadoAnterior = solicitud.Estado.ToString();
+
         // Solo se permite la transición Pendiente -> Aprobada.
         if (!solicitud.CambiarEstado(EstadoSolicitud.Aprobada))
             return Resultado.Error("No se puede aprobar la solicitud en su estado actual.");
@@ -88,6 +91,9 @@ public class ServicioPermisos
 
         // Pasa la solicitud a Aplicada.
         solicitud.CambiarEstado(EstadoSolicitud.Aplicada);
+
+        // Registra el cambio de estado en la auditoría (RF-AUD-02) antes de guardar.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, admin.Id, "AprobarSolicitud", "SolicitudPermiso", solicitud.Id, estadoAnterior, EstadoSolicitud.Aplicada.ToString());
 
         // Un solo guardado al final con todo.
         await _db.SaveChangesAsync();
@@ -115,6 +121,9 @@ public class ServicioPermisos
         if (solicitud.SolicitanteId == admin.Id)
             return Resultado.Error("No puedes resolver tu propia solicitud.");
 
+        // Guarda el valor anterior antes de cambiar el estado de la solicitud.
+        string estadoAnterior = solicitud.Estado.ToString();
+
         // Solo se permite la transición Pendiente -> Rechazada.
         if (!solicitud.CambiarEstado(EstadoSolicitud.Rechazada))
             return Resultado.Error("No se puede rechazar la solicitud en su estado actual.");
@@ -122,6 +131,9 @@ public class ServicioPermisos
         solicitud.ResueltoPorId = admin.Id;
         solicitud.FechaResolucion = DateTime.UtcNow;
         solicitud.MotivoRechazo = motivo;
+
+        // Registra el cambio de estado en la auditoría (RF-AUD-03) antes de guardar.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, admin.Id, "RechazarSolicitud", "SolicitudPermiso", solicitud.Id, estadoAnterior, EstadoSolicitud.Rechazada.ToString());
 
         await _db.SaveChangesAsync();
 
