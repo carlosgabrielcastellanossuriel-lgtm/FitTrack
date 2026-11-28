@@ -76,7 +76,14 @@ public class ServicioAdministracion
         if (usuario == null)
             return Resultado.Error("Usuario no encontrado.");
 
+        // Guarda el rol anterior antes de cambiarlo (para el historial).
+        string rolAnterior = usuario.Rol.ToString();
+
         usuario.Rol = rolNuevo;
+
+        // Registra el cambio de rol en la auditoría (RF-AUD-04) antes de guardar.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, admin.Id, "CambiarRol", "Usuario", usuario.Id, rolAnterior, rolNuevo.ToString());
+
         await _db.SaveChangesAsync();
 
         return Resultado.Ok("Rol actualizado.");
@@ -93,7 +100,14 @@ public class ServicioAdministracion
         if (usuario == null)
             return Resultado.Error("Usuario no encontrado.");
 
+        // Guarda el estado anterior antes de cambiarlo (para el historial).
+        bool activoAnterior = usuario.Activo;
+
         usuario.Activo = activo;
+
+        // Registra el cambio en la auditoría (RF-AUD-04) antes de guardar.
+        // El guardado lo hace CerrarSesionesAsync al final, así que va antes de esa llamada.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, admin.Id, activo ? "ReactivarUsuario" : "DesactivarUsuario", "Usuario", usuario.Id, $"Activo = {activoAnterior}", $"Activo = {activo}");
 
         // Se cierran sus sesiones abiertas. Así sus tokens dejan de servir al desactivar,
         // y al reactivar no "reviven" sesiones viejas. Este método también guarda
@@ -104,7 +118,7 @@ public class ServicioAdministracion
     }
 
     // ---------- FORZAR RESTABLECIMIENTO (RF-CA-13) ----------
-    public async Task<Resultado> ForzarRestablecimientoAsync(int usuarioId)
+    public async Task<Resultado> ForzarRestablecimientoAsync(int usuarioId, Usuario admin)
     {
         Usuario? usuario = await _db.Usuarios.FindAsync(usuarioId);
         if (usuario == null)
@@ -112,6 +126,11 @@ public class ServicioAdministracion
 
         // La contraseña anterior deja de servir: se reemplaza por el hash de un texto
         // aleatorio que nadie conoce. El usuario define una nueva con el código.
+
+        // Registra el restablecimiento forzado en la auditoría (RF-AUD-05) antes de guardar.
+        // El guardado lo hace CerrarSesionesAsync, así que va antes de esa llamada.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, admin.Id, "RestablecerContrasenaForzado", "Usuario", usuario.Id, "[oculto]", "[oculto]");
+
         usuario.ContrasenaHash = Claves.Hashear(Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
 
         // Se cierran sus sesiones (esto también guarda el cambio de contraseña)...

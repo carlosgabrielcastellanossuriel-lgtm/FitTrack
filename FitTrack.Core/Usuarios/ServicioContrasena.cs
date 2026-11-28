@@ -74,6 +74,12 @@ public class ServicioContrasena
 
         t.Usado = true;                                          // el código se gasta
         t.Usuario.ContrasenaHash = Claves.Hashear(claveNueva);   // la anterior deja de servir
+
+        // Registra el restablecimiento en la auditoría (RF-AUD-05) antes de guardar.
+        // El guardado lo hace CerrarSesionesAsync, así que va antes de esa llamada.
+        // Nunca se guarda la contraseña, el hash ni el código en el registro.
+        FitTrack.Core.Auditoria.Auditoria.Registrar(_db, t.Usuario.Id, "RestablecerContrasenaPropio", "Usuario", t.Usuario.Id, "[oculto]", "[oculto]");
+
         await CerrarSesionesAsync(t.Usuario.Id);                 // RF-CA-12 (también guarda los cambios)
 
         return Resultado.Ok("Contraseña actualizada. Inicia sesión con la nueva.");
