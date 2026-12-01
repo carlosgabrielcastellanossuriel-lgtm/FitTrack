@@ -1,4 +1,5 @@
 using FitTrack.Core.Auditoria;
+using FitTrack.Core.Configuracion;
 using FitTrack.Core.Correos;
 using FitTrack.Core.Datos;
 using FitTrack.Core.Documentos;
@@ -12,6 +13,9 @@ using FitTrack.Negocio.Resumenes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using System.Text.Json.Serialization;
+
+// Carga el .env de la raíz para que dotnet run use la misma configuración que docker compose.
+ArchivoEnv.Cargar();
 
 // Le dice al contexto que ResumenDiario (del proyecto Negocio) también es una tabla.
 ContextoBD.EntidadesNegocio.Add(typeof(ResumenDiario));
