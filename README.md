@@ -144,6 +144,7 @@ Ninguna clave ni contraseña se escribe en el código. Toda la configuración se
 
 Notas:
 
+* Al ejecutar la Api con `dotnet run`, se carga automáticamente el archivo `.env` de la raíz del repositorio si existe. Las variables que ya estén definidas en el entorno tienen prioridad. Docker Compose lee ese mismo archivo.
 * El **Administrador inicial** se crea al arrancar la Api solo si las dos variables `FITTRACK_ADMIN_*` existen, el correo y la clave son válidos, ese correo aún no está registrado y las migraciones ya fueron aplicadas. Se crea ya activo.
 * Si falta alguna variable del **Enviador**, el programa avisa y termina sin enviar nada.
 
@@ -152,6 +153,7 @@ Ejemplo en PowerShell (solo para la sesión actual):
 ```powershell
 $env:FITTRACK_ADMIN_CORREO = "admin@ejemplo.com"
 $env:FITTRACK_ADMIN_CLAVE = "Admin12345"
+$env:FITTRACK_USDA_CLAVE = "tu_clave_de_usda"
 $env:FITTRACK_CONEXION = "Server=localhost;Database=FitTrackDB;Trusted_Connection=True;TrustServerCertificate=True;"
 $env:SMTP_HOST = "smtp.gmail.com"
 $env:SMTP_PUERTO = "587"
@@ -164,6 +166,7 @@ Ejemplo en Bash (Linux/macOS):
 ```bash
 export FITTRACK_ADMIN_CORREO="admin@ejemplo.com"
 export FITTRACK_ADMIN_CLAVE="Admin12345"
+export FITTRACK_USDA_CLAVE="tu_clave_de_usda"
 export FITTRACK_CONEXION="Server=localhost;Database=FitTrackDB;Trusted_Connection=True;TrustServerCertificate=True;"
 export SMTP_HOST="smtp.gmail.com"
 export SMTP_PUERTO="587"
@@ -553,7 +556,7 @@ Todas requieren sesión (`Authorization: Bearer <token>`). Los cuerpos van en el
 
 * **API:** [USDA FoodData Central](https://fdc.nal.usda.gov), gratuita. Requiere una clave, que se pide en [https://fdc.nal.usda.gov/api-key-signup.html](https://fdc.nal.usda.gov/api-key-signup.html).
 * **Operación que la usa:** `POST /api/alimentos/importar` con cuerpo `{ "nombre": "banana" }` (el nombre se busca en inglés). Busca el alimento en USDA y lo guarda como alimento personalizado del usuario, con calorías y macros por 100 g.
-* **Variable:** `FITTRACK_USDA_CLAVE` (en `.env`; el `.env.example` trae un valor de ejemplo).
+* **Variable:** `FITTRACK_USDA_CLAVE` (en `.env` o en una variable de entorno; el `.env.example` trae la variable vacía).
 * **Comportamiento controlado:** sin clave, con clave inválida, sin resultados o con la API caída devuelve `400 BadRequest` con un mensaje comprensible, y el resto del proyecto sigue funcionando.
 
 ### Ejemplo real de la respuesta de USDA (sin la clave)
