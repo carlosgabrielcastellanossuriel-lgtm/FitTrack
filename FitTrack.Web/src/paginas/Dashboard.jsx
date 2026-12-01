@@ -8,7 +8,6 @@ import Boton from '../componentes/Boton.jsx'
 import Campo from '../componentes/Campo.jsx'
 import Cargando from '../componentes/Cargando.jsx'
 import EtiquetaEstado from '../componentes/EtiquetaEstado.jsx'
-import Selector from '../componentes/Selector.jsx'
 import Tarjeta from '../componentes/Tarjeta.jsx'
 
 // Redondea a un decimal solo para mostrar los valores.
@@ -23,13 +22,14 @@ function Dashboard() {
   const [noHayDia, setNoHayDia] = useState(false)
   const [errorCarga, setErrorCarga] = useState('')
 
-  // Alimentos para el selector y la vista previa.
+  // Alimentos devueltos por la búsqueda en el servidor.
   const [alimentos, setAlimentos] = useState([])
+  const [cargandoAlimentos, setCargandoAlimentos] = useState(true)
   const [errorAlimentos, setErrorAlimentos] = useState('')
 
   // Formulario para registrar una comida.
   const [busquedaAlimento, setBusquedaAlimento] = useState('')
-  const [alimentoId, setAlimentoId] = useState('')
+  const [alimentoElegido, setAlimentoElegido] = useState(null)
   const [gramos, setGramos] = useState('')
   const [errorComida, setErrorComida] = useState('')
   const [registrando, setRegistrando] = useState(false)
@@ -57,33 +57,46 @@ function Dashboard() {
     }
   }
 
-  async function cargarAlimentos() {
-    try {
-      const datos = await llamarApi('/api/alimentos')
-      setAlimentos(datos)
-      setErrorAlimentos('')
-    } catch (e) {
-      setErrorAlimentos(e.message)
-    }
-  }
-
   useEffect(() => {
     async function iniciar() {
-      await Promise.all([cargarHoy(), cargarAlimentos()])
+      await cargarHoy()
       setCargando(false)
     }
 
     iniciar()
   }, [])
 
+  // Consulta al servidor con espera de ~300 ms al escribir; conserva el alimento ya elegido.
+  useEffect(() => {
+    let cancelado = false
+    setCargandoAlimentos(true)
+
+    const temporizador = setTimeout(async () => {
+      try {
+        const limpio = busquedaAlimento.trim()
+        const ruta = limpio
+          ? `/api/alimentos?buscar=${encodeURIComponent(limpio)}`
+          : '/api/alimentos'
+        const datos = await llamarApi(ruta)
+        if (cancelado) return
+        setAlimentos(datos)
+        setErrorAlimentos('')
+      } catch (e) {
+        if (cancelado) return
+        setErrorAlimentos(e.message)
+      } finally {
+        if (!cancelado) setCargandoAlimentos(false)
+      }
+    }, 300)
+
+    return () => {
+      cancelado = true
+      clearTimeout(temporizador)
+    }
+  }, [busquedaAlimento])
+
   const cerrado = dia?.estado === 'Cerrado'
 
-  // Filtro del selector de alimentos mientras se escribe.
-  const textoBusqueda = busquedaAlimento.trim().toLowerCase()
-  const alimentosFiltrados = alimentos.filter((a) =>
-    a.nombre.toLowerCase().includes(textoBusqueda),
-  )
-  const alimentoElegido = alimentos.find((a) => String(a.id) === alimentoId)
   const gramosNumero = Number(gramos)
   const hayPorcion = Boolean(alimentoElegido) && gramos !== '' && gramosNumero > 0
 
@@ -103,7 +116,7 @@ function Dashboard() {
 
       setMensaje(datos.mensaje)
       setBusquedaAlimento('')
-      setAlimentoId('')
+      setAlimentoElegido(null)
       setGramos('')
       await cargarHoy()
     } catch (e) {
@@ -282,31 +295,77 @@ function Dashboard() {
               etiqueta="Buscar alimento"
               placeholder="Escribe el nombre..."
               value={busquedaAlimento}
-              onChange={(e) => {
-                setBusquedaAlimento(e.target.value)
-                setAlimentoId('')
-              }}
+              onChange={(e) => setBusquedaAlimento(e.target.value)}
               disabled={cerrado}
             />
 
-            <Selector
-              etiqueta="Alimento"
-              value={alimentoId}
-              onChange={(e) => setAlimentoId(e.target.value)}
-              disabled={cerrado}
-            >
-              <option value="">Selecciona un alimento</option>
-              {alimentosFiltrados.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.nombre}
-                </option>
-              ))}
-            </Selector>
+            {alimentoElegido && (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200">
+                <div>
+                  <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                    Seleccionado:{' '}
+                  </span>
+                  <span className="font-medium">{alimentoElegido.nombre}</span>
+                </div>
+                {!cerrado && (
+                  <button
+                    type="button"
+                    onClick={() => setAlimentoElegido(null)}
+                    className="text-xs font-medium text-emerald-700 hover:underline dark:text-emerald-300"
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
+            )}
 
-            {!errorAlimentos && alimentosFiltrados.length === 0 && (
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                No hay alimentos que coincidan con la búsqueda.
-              </p>
+            {!errorAlimentos && (
+              <div className="space-y-1.5">
+                <span className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                  Resultados
+                </span>
+
+                {cargandoAlimentos ? (
+                  <Cargando texto="Buscando alimentos..." />
+                ) : alimentos.length === 0 ? (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {busquedaAlimento.trim()
+                      ? 'No hay alimentos que coincidan con la búsqueda.'
+                      : 'No hay alimentos guardados todavía.'}
+                  </p>
+                ) : (
+                  <>
+                    <div className="max-h-56 divide-y divide-zinc-200 overflow-y-auto rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+                      {alimentos.map((a) => {
+                        const seleccionado = alimentoElegido?.id === a.id
+                        return (
+                          <button
+                            key={a.id}
+                            type="button"
+                            disabled={cerrado}
+                            onClick={() => setAlimentoElegido(a)}
+                            className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                              seleccionado
+                                ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                : 'bg-white hover:bg-zinc-50 dark:bg-zinc-900 dark:hover:bg-zinc-800/70'
+                            }`}
+                          >
+                            <span className="font-medium">{a.nombre}</span>
+                            <span className="shrink-0 text-xs text-zinc-500 dark:text-zinc-400">
+                              {formatear(a.caloriasPor100g)} kcal / 100 g
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {alimentos.length === 50 && (
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        Mostrando los primeros 50. Escribe para afinar la búsqueda.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
             )}
 
             <Campo
