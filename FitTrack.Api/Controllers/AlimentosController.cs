@@ -23,11 +23,12 @@ public class AlimentosController : ControllerBase
     // El atributo ya validó la sesión y dejó aquí al usuario que hace la petición.
     private Usuario UsuarioActual => (Usuario)HttpContext.Items["Usuario"]!;
 
-    // GET /api/alimentos
+    // GET /api/alimentos?buscar=...
     [HttpGet]
-    public async Task<IActionResult> Listar()
+    public async Task<IActionResult> Listar([FromQuery] string? buscar = null)
     {
-        List<Alimento> alimentos = await _alimentos.ListarAsync(UsuarioActual.Id);
+        // El límite es fijo en el servidor (50) y no se acepta desde el cliente.
+        List<Alimento> alimentos = await _alimentos.ListarAsync(UsuarioActual.Id, buscar, 50);
 
         var lista = alimentos.Select(a => new
         {

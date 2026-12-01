@@ -89,13 +89,27 @@ public class ServicioAlimento
         return Resultado.Ok("Alimento borrado.");
     }
 
-    // Devuelve los alimentos básicos (sin creador) y los que creó el usuario indicado, ordenados por nombre.
-    public async Task<List<Alimento>> ListarAsync(int usuarioId)
+    // Devuelve los alimentos básicos (sin creador) y los que creó el usuario indicado.
+    // Si buscar trae texto, filtra por nombre sin distinguir mayúsculas, ordena primero los propios
+    // y devuelve como máximo la cantidad indicada en limite.
+    public async Task<List<Alimento>> ListarAsync(int usuarioId, string? buscar = null, int limite = 50)
     {
-        return await _db.Set<Alimento>()
+        IQueryable<Alimento> consulta = _db.Set<Alimento>()
             .AsNoTracking()
-            .Where(a => a.UsuarioCreadorId == null || a.UsuarioCreadorId == usuarioId)
-            .OrderBy(a => a.Nombre)
+            .Where(a => a.UsuarioCreadorId == null || a.UsuarioCreadorId == usuarioId);
+
+        if (!string.IsNullOrWhiteSpace(buscar))
+        {
+            string texto = buscar.Trim().ToLower();
+            consulta = consulta.Where(a => a.Nombre.ToLower().Contains(texto));
+        }
+
+        int maximo = Math.Max(limite, 0);
+
+        return await consulta
+            .OrderBy(a => a.UsuarioCreadorId == null ? 1 : 0)
+            .ThenBy(a => a.Nombre)
+            .Take(maximo)
             .ToListAsync();
     }
 

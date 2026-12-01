@@ -45,22 +45,39 @@ function Alimentos() {
   const [mensajeImportar, setMensajeImportar] = useState('')
   const [importando, setImportando] = useState(false)
 
-  // Pide la lista a la API. Se usa al entrar y después de cada acción.
-  async function cargar() {
+  // Pide la lista a la API según el texto de búsqueda. Se usa al buscar y después de cada acción.
+  async function cargar(texto = busqueda, estaCancelado = () => false) {
+    setCargando(true)
+
     try {
-      const datos = await llamarApi('/api/alimentos')
+      const limpio = texto.trim()
+      const ruta = limpio
+        ? `/api/alimentos?buscar=${encodeURIComponent(limpio)}`
+        : '/api/alimentos'
+      const datos = await llamarApi(ruta)
+      if (estaCancelado()) return
       setAlimentos(datos)
       setErrorCarga('')
     } catch (e) {
+      if (estaCancelado()) return
       setErrorCarga(e.message)
     } finally {
-      setCargando(false)
+      if (!estaCancelado()) setCargando(false)
     }
   }
 
+  // Espera ~300 ms al escribir antes de consultar el servidor.
   useEffect(() => {
-    cargar()
-  }, [])
+    let cancelado = false
+    const temporizador = setTimeout(() => {
+      cargar(busqueda, () => cancelado)
+    }, 300)
+
+    return () => {
+      cancelado = true
+      clearTimeout(temporizador)
+    }
+  }, [busqueda])
 
   // Un Estándar solo edita los propios; un Administrador, los básicos y los propios.
   function puedeEditar(alimento) {
@@ -152,7 +169,7 @@ function Alimentos() {
       setEditando(null)
       setErrorAccion('')
       setMensajeAccion(datos.mensaje)
-      await cargar()
+      await cargar(busqueda)
     } catch (e) {
       setErrorModal(e.message)
     } finally {
@@ -170,7 +187,7 @@ function Alimentos() {
     try {
       const datos = await llamarApi(`/api/alimentos/${alimento.id}`, { method: 'DELETE' })
       setMensajeAccion(datos.mensaje)
-      await cargar()
+      await cargar(busqueda)
     } catch (e) {
       // Aquí aparece el mensaje de la API si el alimento ya se usó en comidas.
       setErrorAccion(e.message)
@@ -191,28 +208,13 @@ function Alimentos() {
 
       setMensajeImportar(datos.mensaje)
       setNombreImportar('')
-      await cargar()
+      await cargar(busqueda)
     } catch (e) {
       setErrorImportar(e.message)
     } finally {
       setImportando(false)
     }
   }
-
-  if (cargando) return <Cargando />
-
-  if (errorCarga) {
-    return (
-      <div className="mx-auto max-w-3xl space-y-4">
-        <h1 className="text-2xl font-semibold">Alimentos</h1>
-        <Aviso>{errorCarga}</Aviso>
-      </div>
-    )
-  }
-
-  // Filtro por nombre que se aplica mientras se escribe.
-  const texto = busqueda.trim().toLowerCase()
-  const filtrados = alimentos.filter((a) => a.nombre.toLowerCase().includes(texto))
 
   return (
     <div className="space-y-6">
@@ -227,22 +229,33 @@ function Alimentos() {
       <Tarjeta>
         <Campo
           etiqueta="Buscar por nombre"
-          placeholder="Escribe para filtrar..."
+          placeholder="Escribe para buscar..."
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
         />
 
-        {alimentos.length === 0 ? (
+        {errorCarga ? (
+          <div className="mt-4">
+            <Aviso>{errorCarga}</Aviso>
+          </div>
+        ) : cargando ? (
+          <Cargando />
+        ) : alimentos.length === 0 ? (
           <p className="py-6 text-sm text-zinc-500 dark:text-zinc-400">
-            No hay alimentos guardados todavía. Crea uno con «Nuevo alimento».
-          </p>
-        ) : filtrados.length === 0 ? (
-          <p className="py-6 text-sm text-zinc-500 dark:text-zinc-400">
-            Ningún alimento coincide con «{busqueda}».
+            {busqueda.trim() !== ''
+              ? `Ningún alimento coincide con «${busqueda}».`
+              : 'No hay alimentos guardados todavía. Crea uno con «Nuevo alimento».'}
           </p>
         ) : (
-          <ul className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
-            {filtrados.map((alimento) => (
+          <>
+            {alimentos.length === 50 && (
+              <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+                Mostrando los primeros 50. Escribe para afinar la búsqueda.
+              </p>
+            )}
+
+            <ul className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
+              {alimentos.map((alimento) => (
               <li key={alimento.id} className="py-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -286,8 +299,9 @@ function Alimentos() {
                   )}
                 </div>
               </li>
-            ))}
-          </ul>
+              ))}
+            </ul>
+          </>
         )}
       </Tarjeta>
 
