@@ -13,7 +13,7 @@ function formatear(valor) {
   return Math.round(valor * 10) / 10
 }
 
-// Pantalla de alimentos: lista, buscador, alta, edición, borrado e importación desde USDA.
+// Pantalla de alimentos: lista, buscador, alta, edición y borrado.
 function Alimentos() {
   const { usuario } = useSesion()
   const esAdmin = usuario?.rol === 'Administrador'
@@ -38,12 +38,6 @@ function Alimentos() {
   const [tipo, setTipo] = useState('personalizado')
   const [errorModal, setErrorModal] = useState('')
   const [guardando, setGuardando] = useState(false)
-
-  // Estado de la importación desde USDA.
-  const [nombreImportar, setNombreImportar] = useState('')
-  const [errorImportar, setErrorImportar] = useState('')
-  const [mensajeImportar, setMensajeImportar] = useState('')
-  const [importando, setImportando] = useState(false)
 
   // Pide la lista a la API según el texto de búsqueda. Se usa al buscar y después de cada acción.
   async function cargar(texto = busqueda, estaCancelado = () => false) {
@@ -194,28 +188,6 @@ function Alimentos() {
     }
   }
 
-  async function importar(evento) {
-    evento.preventDefault()
-    setErrorImportar('')
-    setMensajeImportar('')
-    setImportando(true)
-
-    try {
-      const datos = await llamarApi('/api/alimentos/importar', {
-        method: 'POST',
-        body: { nombre: nombreImportar },
-      })
-
-      setMensajeImportar(datos.mensaje)
-      setNombreImportar('')
-      await cargar(busqueda)
-    } catch (e) {
-      setErrorImportar(e.message)
-    } finally {
-      setImportando(false)
-    }
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -303,34 +275,6 @@ function Alimentos() {
             </ul>
           </>
         )}
-      </Tarjeta>
-
-      <Tarjeta className="space-y-3">
-        <h2 className="text-lg font-semibold">Importar desde USDA</h2>
-        <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Escribe el nombre del alimento en inglés, ej. banana.
-        </p>
-
-        {errorImportar && <Aviso>{errorImportar}</Aviso>}
-        {mensajeImportar && <Aviso tipo="exito">{mensajeImportar}</Aviso>}
-
-        <form onSubmit={importar} className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex-1">
-            <Campo
-              etiqueta="Nombre del alimento"
-              placeholder="banana"
-              value={nombreImportar}
-              onChange={(e) => setNombreImportar(e.target.value)}
-            />
-          </div>
-          <Boton
-            tipo="submit"
-            cargando={importando}
-            disabled={nombreImportar.trim() === '' || importando}
-          >
-            {importando ? 'Importando...' : 'Importar'}
-          </Boton>
-        </form>
       </Tarjeta>
 
       {mostrarModal && (

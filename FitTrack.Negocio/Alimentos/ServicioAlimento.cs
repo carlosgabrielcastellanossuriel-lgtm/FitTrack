@@ -90,19 +90,19 @@ public class ServicioAlimento
     }
 
     // Devuelve los alimentos básicos (sin creador) y los que creó el usuario indicado.
-    // Si buscar trae texto, filtra por nombre sin distinguir mayúsculas, ordena primero los propios
-    // y devuelve como máximo la cantidad indicada en limite.
+    // Filtra por nombre sin distinguir mayúsculas (con texto vacío coincide con todos), ordena
+    // primero los propios y devuelve como máximo la cantidad indicada en limite.
     public async Task<List<Alimento>> ListarAsync(int usuarioId, string? buscar = null, int limite = 50)
     {
         IQueryable<Alimento> consulta = _db.Set<Alimento>()
             .AsNoTracking()
             .Where(a => a.UsuarioCreadorId == null || a.UsuarioCreadorId == usuarioId);
 
-        if (!string.IsNullOrWhiteSpace(buscar))
-        {
-            string texto = buscar.Trim().ToLower();
-            consulta = consulta.Where(a => a.Nombre.ToLower().Contains(texto));
-        }
+        // El filtro se aplica SIEMPRE, incluso con texto vacío. Un LIKE que coincide con todo
+        // es mucho más barato para SQL Server que ordenar todos los nombres sin filtro:
+        // el ORDER BY sobre Nombre (nvarchar(max)) pide ~44 MB de memoria y puede tardar ~25 s.
+        string texto = (buscar ?? string.Empty).Trim().ToLower();
+        consulta = consulta.Where(a => a.Nombre.ToLower().Contains(texto));
 
         int maximo = Math.Max(limite, 0);
 

@@ -11,6 +11,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Alimentos\Datos\alimentos-usda-sr-legacy.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\FitTrack.Core\FitTrack.Core.csproj" />
   </ItemGroup>
 

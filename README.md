@@ -115,7 +115,7 @@ cd FitTrack.Web; npm install; npm run dev
 | Recuperar contraseña | `/recuperar-contrasena` | Público | `POST /api/contrasena/recuperar` |
 | Restablecer contraseña | `/restablecer-contrasena` | Público | `POST /api/contrasena/restablecer` |
 | Dashboard (Resumen de hoy) | `/` | Sesión | `GET /api/resumen/hoy`, `GET /api/alimentos`, `POST /api/resumen/comida`, `POST /api/resumen/cerrar` |
-| Alimentos | `/alimentos` | Sesión | `GET /api/alimentos`, `POST /api/alimentos` (Administrador), `POST /api/alimentos/personalizado`, `PUT /api/alimentos/{id}`, `DELETE /api/alimentos/{id}`, `POST /api/alimentos/importar` |
+| Alimentos | `/alimentos` | Sesión | `GET /api/alimentos`, `POST /api/alimentos` (Administrador), `POST /api/alimentos/personalizado`, `PUT /api/alimentos/{id}`, `DELETE /api/alimentos/{id}` |
 | Documentos | `/documentos` | Sesión | `GET /api/documentos`, `POST /api/documentos`, `GET /api/documentos/{id}/descargar`, `DELETE /api/documentos/{id}` |
 | Historial | `/historial` | Sesión (permiso `VerEstadisticas`) | `GET /api/resumen/historial`, `POST /api/permisos` |
 | Permisos | `/permisos` | Sesión | `GET /api/permisos/pendientes`, `POST /api/permisos`, `POST /api/permisos/{id}/aprobar` (Administrador), `POST /api/permisos/{id}/rechazar` (Administrador), `GET /api/permisos/accion-protegida` |
@@ -132,7 +132,6 @@ Ninguna clave ni contraseña se escribe en el código. Toda la configuración se
 | `FITTRACK_URL_BASE` | Api | No (por defecto `http://localhost:5262`) | Dirección base que se usa para armar los enlaces de los correos (activación y recuperación). |
 | `FITTRACK_ADMIN_CORREO` | Api | No | Correo del primer Administrador. |
 | `FITTRACK_ADMIN_CLAVE` | Api | No | Contraseña del primer Administrador (debe cumplir la política de contraseñas). |
-| `FITTRACK_USDA_CLAVE` | Api | No | Clave de USDA FoodData Central para importar alimentos. |
 | `FITTRACK_RUTA_DOCUMENTOS` | Api | No (por defecto `documentos`) | Carpeta donde se guardan los archivos subidos por los usuarios. Si es relativa se resuelve contra el directorio desde donde se ejecuta la Api. En Compose vale `/app/documentos` (volumen `fittrack_documentos`). |
 | `FITTRACK_CONEXION` | Enviador | Sí | Cadena de conexión a SQL Server (la misma base que usa la Api). |
 | `SMTP_MODO` | Enviador | No (por defecto envía por SMTP) | Con el valor `consola` los correos se imprimen en los logs en lugar de enviarse, útil para probar sin servidor de correo. Cualquier otro valor envía por SMTP. |
@@ -153,7 +152,6 @@ Ejemplo en PowerShell (solo para la sesión actual):
 ```powershell
 $env:FITTRACK_ADMIN_CORREO = "admin@ejemplo.com"
 $env:FITTRACK_ADMIN_CLAVE = "Admin12345"
-$env:FITTRACK_USDA_CLAVE = "tu_clave_de_usda"
 $env:FITTRACK_CONEXION = "Server=localhost;Database=FitTrackDB;Trusted_Connection=True;TrustServerCertificate=True;"
 $env:SMTP_HOST = "smtp.gmail.com"
 $env:SMTP_PUERTO = "587"
@@ -166,7 +164,6 @@ Ejemplo en Bash (Linux/macOS):
 ```bash
 export FITTRACK_ADMIN_CORREO="admin@ejemplo.com"
 export FITTRACK_ADMIN_CLAVE="Admin12345"
-export FITTRACK_USDA_CLAVE="tu_clave_de_usda"
 export FITTRACK_CONEXION="Server=localhost;Database=FitTrackDB;Trusted_Connection=True;TrustServerCertificate=True;"
 export SMTP_HOST="smtp.gmail.com"
 export SMTP_PUERTO="587"
@@ -550,57 +547,17 @@ Todas requieren sesión (`Authorization: Bearer <token>`). Los cuerpos van en el
 | Historial | `GET /api/resumen/historial` | Usuarios con el permiso `VerEstadisticas` | Sin cuerpo → `200 OK` con la lista de `{ fecha, calorias, proteinas, carbohidratos, grasas, estado }`. Sin el permiso: `403 Forbidden` `{ "mensaje": "No tienes permiso." }`. |
 | Promedios semanal y mensual | `GET /api/resumen/promedio?periodo=semana\|mes` | Usuarios con el permiso `VerEstadisticas` | `semana` = 7 días, `mes` = 30 días → `200 OK` con `{ "periodo": "semana", "diasRegistrados": 2, "promedio": { "calorias": 1500, "proteinas": 120.5, "carbohidratos": 180, "grasas": 55.3 } }`. Sin el permiso: `403 Forbidden` `{ "mensaje": "No tienes permiso." }`. |
 | Ver resumen del día | `GET /api/resumen/hoy` | Cualquier usuario con sesión | Sin cuerpo → `200 OK` con `fecha`, `estado`, `consumido`, `metas`, `restante` y las comidas de hoy. `404 NotFound` `{ "mensaje": "Hoy no has registrado comidas." }` si todavía no hay resumen de hoy. |
-| Importar alimento | `POST /api/alimentos/importar` | Cualquier usuario con sesión | Cuerpo: `{ "nombre": "banana" }` (el nombre se busca en inglés) → `200 OK` `{ "mensaje": "Alimento guardado." }`. Busca el alimento en USDA y lo guarda como alimento personalizado del usuario, con calorías y macros por 100 g. `400 BadRequest` si falta la clave, no es válida, no hay resultados o la API no responde. |
 
-## API externa
+## Catálogo de alimentos (USDA SR Legacy)
 
-* **API:** [USDA FoodData Central](https://fdc.nal.usda.gov), gratuita. Requiere una clave, que se pide en [https://fdc.nal.usda.gov/api-key-signup.html](https://fdc.nal.usda.gov/api-key-signup.html).
-* **Operación que la usa:** `POST /api/alimentos/importar` con cuerpo `{ "nombre": "banana" }` (el nombre se busca en inglés). Busca el alimento en USDA y lo guarda como alimento personalizado del usuario, con calorías y macros por 100 g.
-* **Variable:** `FITTRACK_USDA_CLAVE` (en `.env` o en una variable de entorno; el `.env.example` trae la variable vacía).
-* **Comportamiento controlado:** sin clave, con clave inválida, sin resultados o con la API caída devuelve `400 BadRequest` con un mensaje comprensible, y el resto del proyecto sigue funcionando.
+FitTrack incluye un catálogo inicial de ~7,800 alimentos básicos tomado de **USDA FoodData Central SR Legacy** (abril 2018, dominio público), embebido en `FitTrack.Negocio` (`FitTrack.Negocio/Alimentos/Datos/alimentos-usda-sr-legacy.json`).
 
-### Ejemplo real de la respuesta de USDA (sin la clave)
+* **Carga automática:** al arrancar la Api (después de aplicar migraciones), se carga como alimentos básicos (`UsuarioCreadorId = null`). Los nombres básicos que ya existen en la base de datos se omiten para no duplicar al reiniciar.
+* **Regenerar el archivo:** ejecuta en PowerShell:
 
-```json
-{
-  "foods": [
-    {
-      "fdcId": 1105314,
-      "description": "Banana, raw",
-      "dataType": "SR Legacy",
-      "foodNutrients": [
-        { "nutrientId": 1003, "nutrientName": "Protein", "nutrientNumber": "203", "unitName": "G", "value": 1.09 },
-        { "nutrientId": 1004, "nutrientName": "Total lipid (fat)", "nutrientNumber": "204", "unitName": "G", "value": 0.33 },
-        { "nutrientId": 1005, "nutrientName": "Carbohydrate, by difference", "nutrientNumber": "205", "unitName": "G", "value": 22.84 },
-        { "nutrientId": 1008, "nutrientName": "Energy", "nutrientNumber": "208", "unitName": "KCAL", "value": 89 }
-      ]
-    }
-  ]
-}
-```
-
-### Ejemplo real de la respuesta de FitTrack
-
-`POST /api/alimentos/importar`:
-
-```json
-{ "mensaje": "Alimento guardado." }
-```
-
-`GET /api/alimentos`:
-
-```json
-[
-  {
-    "id": 12,
-    "nombre": "Banana, raw",
-    "caloriasPor100g": 89,
-    "proteinaPor100g": 1.09,
-    "carbohidratosPor100g": 22.84,
-    "grasasPor100g": 0.33
-  }
-]
-```
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File scripts/generar-catalogo-usda.ps1
+  ```
 
 ## Estado del proyecto
 
@@ -619,7 +576,6 @@ Todas requieren sesión (`Authorization: Bearer <token>`). Los cuerpos van en el
 | Registro de comidas | Implementado (guardadas una por una en la tabla `RegistroComida`) |
 | Historial de resúmenes | Implementado (`GET /api/resumen/historial`, permiso `VerEstadisticas`) |
 | Promedios semanal y mensual | Implementado |
-| API externa (USDA) | Implementado (`POST /api/alimentos/importar`) |
 | Notificaciones | Implementado (`/api/notificaciones` con preferencias por usuario; el día `Excedido` y las solicitudes de permiso generan una notificación interna y un correo por la cola, que se puede desactivar) |
 | Reportes | Implementado (`/api/reportes/solicitudes-permiso` y `/api/reportes/dias-por-estado` con agregación `GroupBy` en la base de datos; el Estándar solo ve sus datos y el Administrador ve todos) |
 | Frontend web (`FitTrack.Web`) | Implementado (React, Vite, Tailwind v4, React Router y Recharts) |
@@ -653,14 +609,6 @@ dotnet test FitTrack.Tests
 ```
 
 No necesita base de datos ni la API levantada: son pruebas unitarias sobre `FitTrack.Core` y `FitTrack.Negocio`. La suite incluye las pruebas de regresión de la Asignación 3: `H_01_HastaFechaMaxima_NoLanzaYIncluyeElDia`, `H_02_NotificacionConCorreoInvalido_NoEncolaCorreo` y `H_03_RangoInvertido_LosDosServiciosDeReporteLoRechazan`.
-
-Las pruebas de la importación desde USDA (`FitTrack.Tests/UsdaTests.cs`) usan un `HttpMessageHandler` falso, así que tampoco necesitan internet ni una clave real:
-
-1. `RF_API_01_SinClave_FallaYNoCreaAlimento` — sin clave, falla con mensaje y no guarda nada.
-2. `RF_API_02_ApiCaida_FallaConMensajeControlado` — si la API lanza `HttpRequestException`, devuelve un error controlado sin lanzar excepción.
-3. `RF_API_03_ClaveRechazada_MuestraMensajeDeClaveInvalida` — una respuesta `403` muestra "La clave de USDA no es válida.".
-4. `RF_API_04_SinResultados_FallaConMensajeDeNoEncontrado` — con `"foods": []` falla con "No se encontró ese alimento en USDA.".
-5. `RF_API_05_RespuestaValida_CreaAlimentoConValoresYUsuario` — con una respuesta válida crea el alimento con sus valores por 100 g y el usuario creador.
 
 ## Defectos
 
