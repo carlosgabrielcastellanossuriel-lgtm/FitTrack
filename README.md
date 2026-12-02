@@ -2,7 +2,7 @@
 
 **FitTrack** es un gestor de calorías y macronutrientes diseñado para brindar un control claro y preciso sobre la alimentación diaria. El sistema evalúa y calcula metas calóricas y de macronutrientes (proteínas, carbohidratos y grasas) personalizadas a partir de los datos del perfil del usuario (peso, altura, edad, sexo, nivel de actividad y objetivo nutricional: déficit, superávit o mantenimiento).
 
-A través de un catálogo interactivo de alimentos —que integra opciones predeterminadas e ítems personalizados—, FitTrack permite registrar las porciones consumidas durante el día. El sistema consolida los datos en tiempo real, alerta mediante notificaciones cuando se alcanza o supera el tope diario, y ofrece un panel de control para consultar el consumo actual y el historial.
+A través de un catálogo interactivo de alimentos —que integra opciones predeterminadas e ítems personalizados—, FitTrack permite registrar las porciones consumidas durante el día. El sistema consolida los datos en tiempo real, alerta mediante notificaciones cuando se supera el tope diario y ofrece un panel de control para consultar el consumo actual y el historial.
 
 ---
 
@@ -123,6 +123,24 @@ cd FitTrack.Web; npm install; npm run dev
 | Perfil | `/perfil` | Sesión | `GET /api/perfil`, `PUT /api/perfil` |
 | Mi cuenta | `/cuenta` | Sesión | `POST /api/contrasena/cambiar`, `POST /api/auth/logout` |
 
+## Flujo de uso (de extremo a extremo)
+
+Este recorrido cubre todo lo que hace la aplicación, en el orden en que lo usa una persona nueva:
+
+1. **Preparar la base y el Administrador.** Aplica las migraciones y define `FITTRACK_ADMIN_CORREO` y `FITTRACK_ADMIN_CLAVE` antes de arrancar la Api. Al iniciar se crea (si no existe) un Administrador ya activo. El catálogo USDA se carga en segundo plano.
+2. **Registro.** `POST /api/auth/registro` con `{ "correo", "clave" }` crea una cuenta **inactiva** y encola el correo de activación.
+3. **Activación.** El usuario abre el enlace `GET /api/auth/activar?token=...` del correo. Sin SMTP real, ejecuta el Enviador con `SMTP_MODO=consola` y copia el enlace de los logs (ver [Contenedor](#contenedor)). Si el enlace vence, `POST /api/auth/reenviar-activacion` genera uno nuevo.
+4. **Inicio de sesión.** `POST /api/auth/login` con `{ "correo", "clave" }` devuelve el token; se envía en cada petición como `Authorization: Bearer <token>`. `GET /api/auth/yo` valida la sesión y `POST /api/auth/logout` la cierra.
+5. **Perfil y metas.** `PUT /api/perfil` guarda peso, altura, edad, sexo, nivel de actividad y objetivo, y calcula calorías y macros. `GET /api/perfil` los devuelve. Sin perfil no se pueden registrar comidas.
+6. **Alimentos.** `GET /api/alimentos?buscar=...` lista los básicos (incluido el catálogo USDA) y los personalizados del usuario. Un Administrador crea básicos con `POST /api/alimentos`; cualquier usuario crea los suyos con `POST /api/alimentos/personalizado`. `PUT` y `DELETE` respetan las reglas de propiedad descritas abajo.
+7. **Comidas y resumen del día.** `POST /api/resumen/comida` con `{ "alimentoId", "gramos" }` acumula la porción en el `ResumenDiario` de hoy y lo pasa a `DentroDeMeta` o `Excedido` según corresponda. `GET /api/resumen/hoy` muestra consumido, metas, restante y las comidas del día.
+8. **Cierre del día.** Es una acción del usuario: `POST /api/resumen/cerrar` pasa el día a `Cerrado` (estado terminal) y desde ese momento no admite más comidas.
+9. **Permisos.** Un usuario `Estandar` solicita `ExportarDatos` o `VerEstadisticas` con `POST /api/permisos`. Un Administrador las revisa en `GET /api/permisos/pendientes` y las resuelve con `POST /api/permisos/{id}/aprobar` o `POST /api/permisos/{id}/rechazar`.
+10. **Historial y promedios.** Con el permiso `VerEstadisticas` aprobado, `GET /api/resumen/historial` devuelve los días registrados y `GET /api/resumen/promedio?periodo=semana|mes` los promedios de 7 o 30 días.
+11. **Documentos.** `POST /api/documentos` sube un archivo (máx. 10 MB), `GET /api/documentos` lista los metadatos, `GET /api/documentos/{id}/descargar` devuelve el archivo y `DELETE /api/documentos/{id}` hace borrado lógico. Un Estándar solo ve los suyos; el Administrador ve todos.
+12. **Notificaciones y correos.** Las solicitudes de permiso y el día `Excedido` generan notificaciones internas (`GET /api/notificaciones`) y, salvo que el usuario lo desactive en `PUT /api/notificaciones/preferencias`, un correo en la cola. El Enviador procesa la cola y un Administrador puede revisarla con `GET /api/correos`.
+13. **Reportes y auditoría.** `GET /api/reportes/solicitudes-permiso` y `GET /api/reportes/dias-por-estado` agregan datos por rango de fechas (el Estándar ve solo los suyos). `GET /api/auditoria` (solo Administrador) muestra el historial de acciones sensibles, que es de solo adición.
+
 ## Variables de entorno
 
 Ninguna clave ni contraseña se escribe en el código. Toda la configuración sensible se lee de variables de entorno.
@@ -145,6 +163,7 @@ Notas:
 
 * Al ejecutar la Api con `dotnet run`, se carga automáticamente el archivo `.env` de la raíz del repositorio si existe. Las variables que ya estén definidas en el entorno tienen prioridad. Docker Compose lee ese mismo archivo.
 * El **Administrador inicial** se crea al arrancar la Api solo si las dos variables `FITTRACK_ADMIN_*` existen, el correo y la clave son válidos, ese correo aún no está registrado y las migraciones ya fueron aplicadas. Se crea ya activo.
+* `FITTRACK_RUTA_DOCUMENTOS` y `FITTRACK_CONEXION` están en `.env.example` para uso local. Con Docker Compose no hace falta definirlas: el `docker-compose.yml` las sobrescribe con la ruta del volumen y la conexión al servicio `db`.
 * Si falta alguna variable del **Enviador**, el programa avisa y termina sin enviar nada.
 
 Ejemplo en PowerShell (solo para la sesión actual):
@@ -265,11 +284,15 @@ El sistema genera notificaciones internas para el usuario (consultables desde la
   docker compose logs enviador
   ```
 
-* **Localmente con .NET:** ejecuta una pasada manual del procesador con:
+* **Localmente con .NET:** el Enviador lee las variables directamente del entorno y **no** carga el archivo `.env`. Expórtalas en la misma terminal antes de ejecutar una pasada manual:
 
   ```powershell
+  $env:FITTRACK_CONEXION = "Server=localhost;Database=FitTrackDB;Trusted_Connection=True;TrustServerCertificate=True;"
+  $env:SMTP_MODO = "consola"
   dotnet run --project FitTrack.Enviador
   ```
+
+  Con `SMTP_MODO=consola` no hace falta configurar `SMTP_HOST`, `SMTP_PUERTO`, `SMTP_USUARIO` ni `SMTP_CLAVE`. Con Docker Compose estas variables las inyecta el propio `docker-compose.yml`.
 
 ### Cómo provocar un fallo de envío (máximo 3 intentos)
 
@@ -426,7 +449,7 @@ El historial no tiene operaciones de edición ni de borrado: solo se agregan reg
 
 ## Endpoints
 
-Todas las respuestas son JSON. Los endpoints marcados con *Sesión* requieren el encabezado `Authorization: Bearer <token>`.
+Salvo la descarga de documentos (`GET /api/documentos/{id}/descargar`, que devuelve el archivo), todas las respuestas son JSON. Los endpoints marcados con *Sesión* requieren el encabezado `Authorization: Bearer <token>`.
 
 ### Autenticación (`/api/auth`)
 
@@ -528,7 +551,7 @@ Notas:
 
 Cada día, el usuario tiene un `ResumenDiario` con estos estados: `EnProgreso` (inicial), `DentroDeMeta`, `Excedido` y `Cerrado` (terminal). Las transiciones se declaran en un único lugar (`FitTrack.Negocio/Resumenes/TransicionesResumen.cs`) y el estado solo puede cambiar mediante `ResumenDiario.CambiarEstado`. Un día cerrado no se reabre y un día excedido no vuelve a `DentroDeMeta`.
 
-Detalle completo en [`Documents/maquina-de-estados.md`](Documents/maquina-de-estados.md).
+Detalle completo en [`docs/maquina-de-estados.md`](docs/maquina-de-estados.md).
 
 ## Funcionalidades del negocio
 
@@ -538,9 +561,9 @@ Todas requieren sesión (`Authorization: Bearer <token>`). Los cuerpos van en el
 |---|---|---|---|
 | Perfil | `PUT /api/perfil` | Cualquier usuario con sesión | Cuerpo: `{ "edad": 25, "peso": 165, "altura": 70, "sexo": "Masculino", "nivelActividad": "Moderado", "objetivo": "Deficit" }` → `200 OK` con el perfil y las metas calculadas. `400 BadRequest` si algún dato está fuera de rango. |
 | Crear alimento | `POST /api/alimentos` | Solo Administrador (`403` para un Estándar) | Crea un alimento básico (lo ven todos). Cuerpo: `{ "nombre": "Pollo", "caloriasPor100g": 165, "proteinaPor100g": 31, "carbohidratosPor100g": 0, "grasasPor100g": 3.6 }` → `200 OK` `{ "mensaje": "Alimento guardado." }`. `400 BadRequest` si el nombre está vacío o algún valor es negativo. |
-| Listar alimentos | `GET /api/alimentos` | Cualquier usuario con sesión | Sin cuerpo → `200 OK` con la lista de los alimentos básicos y los propios, es decir `{ id, nombre, caloriasPor100g, proteinaPor100g, carbohidratosPor100g, grasasPor100g }`. |
+| Listar alimentos | `GET /api/alimentos?buscar=...` | Cualquier usuario con sesión | Sin cuerpo → `200 OK` con los alimentos básicos y los propios del usuario: `{ id, nombre, caloriasPor100g, proteinaPor100g, carbohidratosPor100g, grasasPor100g, personalizado }` (`personalizado` es `true` para los alimentos propios). Devuelve como máximo 50, primero los propios y luego los básicos, ordenados por nombre. `buscar` es opcional y filtra por nombre sin distinguir mayúsculas. |
 | Crear alimento personalizado | `POST /api/alimentos/personalizado` | Cualquier usuario con sesión | Mismo cuerpo que el básico → `200 OK` `{ "mensaje": "Alimento guardado." }`. El alimento queda asociado al usuario que lo crea y solo él lo ve. |
-| Editar alimento | `PUT /api/alimentos/{id}` | Cualquier usuario con sesión (un Estándar edita solo los suyos y un Administrador solo los básicos) | Mismo cuerpo que al crear → `200 OK` `{ "mensaje": "Alimento actualizado." }`. `400 BadRequest` con "Alimento no encontrado." o "Solo un Administrador puede modificar alimentos básicos." |
+| Editar alimento | `PUT /api/alimentos/{id}` | Cualquier usuario con sesión (cada uno edita sus alimentos personalizados; el Administrador también edita los básicos) | Mismo cuerpo que al crear → `200 OK` `{ "mensaje": "Alimento actualizado." }`. `400 BadRequest` con "Alimento no encontrado." si no existe o es de otro usuario, o "Solo un Administrador puede modificar alimentos básicos." si es un alimento básico y quien pide no es Administrador. |
 | Borrar alimento | `DELETE /api/alimentos/{id}` | Cualquier usuario con sesión (mismas reglas que al editar) | Sin cuerpo → `200 OK` `{ "mensaje": "Alimento borrado." }`. `400 BadRequest` con "Alimento no encontrado.", "Solo un Administrador puede modificar alimentos básicos." o "No se puede borrar: el alimento ya se usó en comidas registradas." si ya tiene comidas. |
 | Registrar comida | `POST /api/resumen/comida` | Cualquier usuario con sesión y perfil creado | Cuerpo: `{ "alimentoId": 1, "gramos": 150 }` → `200 OK` `{ "mensaje": "Comida registrada. Estado del día: DentroDeMeta." }`. `400 BadRequest` con "Primero crea tu perfil." si no hay perfil, "Alimento no encontrado." si el id no existe o "El día está cerrado." si ya se cerró. |
 | Cerrar día | `POST /api/resumen/cerrar` | Cualquier usuario con sesión | Sin cuerpo → `200 OK` `{ "mensaje": "Día cerrado." }`. `400 BadRequest` con "Hoy no has registrado comidas." si no hay resumen de hoy o "El día no se puede cerrar en su estado actual." si ya está cerrado. |
@@ -608,7 +631,18 @@ Ejecuta las pruebas unitarias con:
 dotnet test FitTrack.Tests
 ```
 
-No necesita base de datos ni la API levantada: son pruebas unitarias sobre `FitTrack.Core` y `FitTrack.Negocio`. La suite incluye las pruebas de regresión de la Asignación 3: `H_01_HastaFechaMaxima_NoLanzaYIncluyeElDia`, `H_02_NotificacionConCorreoInvalido_NoEncolaCorreo` y `H_03_RangoInvertido_LosDosServiciosDeReporteLoRechazan`.
+No necesita una base de datos real ni la Api levantada: usa EF Core InMemory y no accede a internet. La suite cubre:
+
+* **Permisos:** creación, listado según rol, aprobación y rechazo, transiciones válidas y la regla de "no resolver la propia solicitud".
+* **Resumen diario y máquina de estados:** transiciones permitidas y prohibidas, estado terminal, registro de comidas y cálculo del estado.
+* **Historial y promedios:** exigencia del permiso `VerEstadisticas`, cálculo por rango y periodos sin datos.
+* **Notificaciones y cola de correos:** destinatarios, preferencia de correo, una sola notificación por día excedido y validación del destinatario antes de encolar.
+* **Reportes:** agregación por estado, alcance según rol, rangos de fecha y el límite `DateOnly.MaxValue`.
+* **Auditoría:** cada acción sensible registra valor anterior y nuevo, las contraseñas quedan ocultas y el historial es de solo adición.
+* **Alimentos:** filtro por nombre, límite, orden, aislamiento entre usuarios y catálogo USDA (carga, no duplicación y más de 7000 ítems).
+* **Carga de `.env` (`ArchivoEnv`):** comentarios, comillas y prioridad de las variables ya definidas en el entorno.
+
+La suite incluye las pruebas de regresión de la Asignación 3: `H_01_HastaFechaMaxima_NoLanzaYIncluyeElDia`, `H_02_NotificacionConCorreoInvalido_NoEncolaCorreo` y `H_03_RangoInvertido_LosDosServiciosDeReporteLoRechazan`.
 
 ## Defectos
 
@@ -663,13 +697,13 @@ flowchart TD
         M -->|Sí| O[Estado: Excedido]
         O -->|Dispara| P[Notificación de Alerta]
         
-        N --> Q[Fin de Día: Estado Cerrado]
-        O --> Q
+        N -->|Usuario cierra el día| Q[Estado Cerrado]
+        O -->|Usuario cierra el día| Q
     end
 
     subgraph Vistas ["5. Opciones del Usuario"]
-        R[Ver Dashboard Día Actual]
-        S[Consultar Resumen Histórico por ID/Fecha]
+        R[Ver Dashboard del Día Actual]
+        S[Consultar Historial y Promedios]
         N -.-> R
         O -.-> R
         Q -.-> S
