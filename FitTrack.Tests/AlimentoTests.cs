@@ -120,4 +120,25 @@ public class AlimentoTests
             new[] { "Batido", "Pollo casero", "Arroz", "Zanahoria" },
             resultado.Select(a => a.Nombre).ToArray());
     }
+
+    [Fact]
+    public async Task Listar_BusquedaVacia_DevuelveLoMismoQueSinBuscar()
+    {
+        // Preparar
+        using var db = CrearContexto();
+        var usuario = CrearUsuario(db, 1);
+        var servicio = new ServicioAlimento(db);
+
+        for (int i = 1; i <= 55; i++)
+            await servicio.CrearAsync($"Alimento {i:D2}", 100, 10, 10, 2);
+
+        // Actuar
+        List<Alimento> sinBuscar = await servicio.ListarAsync(usuario.Id);
+        List<Alimento> conEspacios = await servicio.ListarAsync(usuario.Id, "   ");
+
+        // Verificar
+        Assert.Equal(50, sinBuscar.Count);
+        Assert.Equal(50, conEspacios.Count);
+        Assert.Equal(sinBuscar.Select(a => a.Id), conEspacios.Select(a => a.Id));
+    }
 }

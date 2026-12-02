@@ -39,7 +39,7 @@ ContextoBD.EntidadesNegocio.Add(typeof(Alimento));// Le dice a EF que Alimento (
 ContextoBD.EntidadesNegocio.Add(typeof(RegistroComida));// Le dice a EF que RegistroComida (del proyecto Negocio) también es una tabla.
 builder.Services.AddScoped<ServicioPerfil>();
 builder.Services.AddScoped<ServicioAlimento>();
-builder.Services.AddHttpClient<ServicioUsda>();
+builder.Services.AddScoped<CargadorCatalogoUsda>();
 builder.Services.AddScoped<ServicioResumen>();
 builder.Services.AddScoped<ServicioDocumentos>();
 
@@ -154,5 +154,26 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// El catálogo se carga cuando la Api ya está escuchando, para que el arranque no espere
+// a insertar ~7,800 alimentos. Es idempotente: si ya existen, no inserta nada.
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    _ = Task.Run(async () =>
+    {
+        using IServiceScope scope = app.Services.CreateScope();
+        try
+        {
+            CargadorCatalogoUsda cargador = scope.ServiceProvider.GetRequiredService<CargadorCatalogoUsda>();
+            string jsonCatalogo = CargadorCatalogoUsda.LeerRecursoEmbebido();
+            Resultado resultadoCatalogo = await cargador.CargarDesdeJsonAsync(jsonCatalogo);
+            Console.WriteLine(resultadoCatalogo.Mensaje);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"No se pudo cargar el catálogo USDA: {ex.Message}");
+        }
+    });
+});
 
 app.Run();
