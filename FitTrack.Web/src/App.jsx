@@ -5,11 +5,9 @@ import RutaProtegida from './componentes/RutaProtegida.jsx'
 import Alimentos from './paginas/Alimentos.jsx'
 import Cuenta from './paginas/Cuenta.jsx'
 import Dashboard from './paginas/Dashboard.jsx'
-import Documentos from './paginas/Documentos.jsx'
 import Historial from './paginas/Historial.jsx'
 import Login from './paginas/Login.jsx'
 import Perfil from './paginas/Perfil.jsx'
-import Permisos from './paginas/Permisos.jsx'
 import RecuperarContrasena from './paginas/RecuperarContrasena.jsx'
 import ReenviarActivacion from './paginas/ReenviarActivacion.jsx'
 import Registro from './paginas/Registro.jsx'
@@ -48,14 +46,6 @@ function App() {
               }
             />
             <Route
-              path="/documentos"
-              element={
-                <RutaProtegida>
-                  <Documentos />
-                </RutaProtegida>
-              }
-            />
-            <Route
               path="/cuenta"
               element={
                 <RutaProtegida>
@@ -68,14 +58,6 @@ function App() {
               element={
                 <RutaProtegida>
                   <Historial />
-                </RutaProtegida>
-              }
-            />
-            <Route
-              path="/permisos"
-              element={
-                <RutaProtegida>
-                  <Permisos />
                 </RutaProtegida>
               }
             />

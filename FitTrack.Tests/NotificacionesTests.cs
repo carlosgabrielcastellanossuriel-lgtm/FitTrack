@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using FitTrack.Core.Correos;
 using FitTrack.Core.Datos;
 using FitTrack.Core.Notificaciones;
-using FitTrack.Core.Permisos;
 using FitTrack.Core.Usuarios;
 using FitTrack.Negocio.Alimentos;
 using FitTrack.Negocio.Perfiles;
@@ -34,11 +33,8 @@ public class NotificacionesTests
     private static ServicioNotificaciones CrearServicioNotificaciones(ContextoBD db)
         => new ServicioNotificaciones(db, new ServicioColaCorreo(db));
 
-    private static ServicioPermisos CrearServicioPermisos(ContextoBD db)
-        => new ServicioPermisos(db, CrearServicioNotificaciones(db));
-
     private static ServicioResumen CrearServicioResumen(ContextoBD db)
-        => new ServicioResumen(db, CrearServicioPermisos(db), CrearServicioNotificaciones(db));
+        => new ServicioResumen(db, CrearServicioNotificaciones(db));
 
     private static Usuario CrearUsuario(ContextoBD db, int id, Rol rol, bool notificarPorCorreo = true, bool activo = true)
     {
@@ -53,28 +49,6 @@ public class NotificacionesTests
         db.Usuarios.Add(usuario);
         db.SaveChanges();
         return usuario;
-    }
-
-    [Fact]
-    public async Task RF_NOT_01_CrearSolicitud_NotificaSoloAdministradoresActivos()
-    {
-        using var db = CrearContexto();
-        var admin1 = CrearUsuario(db, 1, Rol.Administrador, activo: true);
-        var admin2 = CrearUsuario(db, 2, Rol.Administrador, activo: true);
-        var adminInactivo = CrearUsuario(db, 3, Rol.Administrador, activo: true);
-        adminInactivo.Activo = false;
-        await db.SaveChangesAsync();
-
-        var estandar = CrearUsuario(db, 4, Rol.Estandar, activo: true);
-        var permisos = CrearServicioPermisos(db);
-
-        var resultado = await permisos.CrearAsync(estandar, Permiso.ExportarDatos);
-
-        Assert.True(resultado.Exito);
-        Assert.Single(await db.Notificaciones.Where(n => n.UsuarioId == admin1.Id).ToListAsync());
-        Assert.Single(await db.Notificaciones.Where(n => n.UsuarioId == admin2.Id).ToListAsync());
-        Assert.Empty(await db.Notificaciones.Where(n => n.UsuarioId == adminInactivo.Id).ToListAsync());
-        Assert.Empty(await db.Notificaciones.Where(n => n.UsuarioId == estandar.Id).ToListAsync());
     }
 
     [Fact]
