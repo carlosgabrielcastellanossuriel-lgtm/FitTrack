@@ -1,3 +1,4 @@
+using System.Globalization;
 using FitTrack.Api.Seguridad;
 using FitTrack.Core.Usuarios;
 using FitTrack.Negocio.Resumenes;
@@ -22,14 +23,22 @@ public class ResumenController : ControllerBase
     // El atributo ya validó la sesión y dejó aquí al usuario que hace la petición.
     private Usuario UsuarioActual => (Usuario)HttpContext.Items["Usuario"]!;
 
-    // GET /api/resumen/hoy
+    // GET /api/resumen/hoy?fecha=AAAA-MM-DD
     [HttpGet("hoy")]
-    public async Task<IActionResult> Hoy()
+    public async Task<IActionResult> Hoy([FromQuery] string? fecha = null)
     {
-        DatosDia? datos = await _resumen.ObtenerHoyAsync(UsuarioActual.Id);
+        DateOnly fechaElegida = DateOnly.FromDateTime(DateTime.Now);
+
+        if (!string.IsNullOrWhiteSpace(fecha))
+        {
+            if (!DateOnly.TryParseExact(fecha, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out fechaElegida))
+                return BadRequest(new { mensaje = "Fecha no válida. Usa el formato AAAA-MM-DD." });
+        }
+
+        DatosDia? datos = await _resumen.ObtenerHoyAsync(UsuarioActual.Id, fechaElegida);
 
         if (datos == null)
-            return NotFound(new { mensaje = "Hoy no has registrado comidas." });
+            return NotFound(new { mensaje = "No hay comidas registradas en esa fecha." });
 
         // Lo que queda de cada meta. Si sale negativo significa que se pasó de la meta.
         var restante = new
@@ -43,6 +52,7 @@ public class ResumenController : ControllerBase
         // Solo se copian los campos que se muestran al cliente.
         var comidas = datos.Comidas.Select(c => new
         {
+            id = c.Id,
             alimento = c.Alimento != null ? c.Alimento.Nombre : "",
             gramos = c.Gramos,
             calorias = c.Calorias,
@@ -83,11 +93,11 @@ public class ResumenController : ControllerBase
         return r.Exito ? Ok(new { mensaje = r.Mensaje }) : BadRequest(new { mensaje = r.Mensaje });
     }
 
-    // POST /api/resumen/cerrar
-    [HttpPost("cerrar")]
-    public async Task<IActionResult> CerrarDia()
+    // DELETE /api/resumen/comida/{id}
+    [HttpDelete("comida/{id}")]
+    public async Task<IActionResult> EliminarComida(int id)
     {
-        Resultado r = await _resumen.CerrarDiaAsync(UsuarioActual.Id);
+        Resultado r = await _resumen.EliminarComidaAsync(UsuarioActual.Id, id);
 
         return r.Exito ? Ok(new { mensaje = r.Mensaje }) : BadRequest(new { mensaje = r.Mensaje });
     }

@@ -64,8 +64,7 @@ public class ServicioResumen
 
         // 6. El resumen suma la comida y recalcula su estado.
         EstadoResumen estadoAnterior = resumen.EstadoActual;
-        if (!resumen.RegistrarComida(calorias, proteinas, carbohidratos, grasas, perfil))
-            return Resultado.Error("El día está cerrado.");
+        resumen.RegistrarComida(calorias, proteinas, carbohidratos, grasas, perfil);
 
         // 7. Se guarda el detalle de la comida. Se usa la propiedad ResumenDiario (no el Id)
         // para que funcione aunque el resumen se acabe de crear y aún no tenga Id.
@@ -94,26 +93,45 @@ public class ServicioResumen
         return Resultado.Ok($"Comida registrada. Estado del día: {resumen.EstadoActual}.");
     }
 
-    // Cierra el resumen del día de hoy. Un día ya cerrado no se puede cerrar otra vez.
-    public async Task<Resultado> CerrarDiaAsync(int usuarioId)
+    // Elimina una comida registrada del usuario y actualiza los totales y el estado del día.
+    public async Task<Resultado> EliminarComidaAsync(int usuarioId, int registroId)
     {
-        // 1. Se busca el resumen de hoy; si no hay comidas registradas, no existe.
-        DateOnly hoy = DateOnly.FromDateTime(DateTime.Now);
+        // 1. Se busca la comida con su resumen para comprobar de quién es.
+        RegistroComida? registro = await _db.Set<RegistroComida>()
+            .Include(c => c.ResumenDiario)
+            .FirstOrDefaultAsync(c => c.Id == registroId);
 
-        ResumenDiario? resumen = await _db.Set<ResumenDiario>()
-            .FirstOrDefaultAsync(r => r.UsuarioId == usuarioId && r.Fecha == hoy);
+        if (registro == null || registro.ResumenDiario == null || registro.ResumenDiario.UsuarioId != usuarioId)
+            return Resultado.Error("Comida no encontrada.");
 
-        if (resumen == null)
-            return Resultado.Error("Hoy no has registrado comidas.");
+        // 2. Las metas salen del perfil del usuario.
+        PerfilUsuario? perfil = await _db.Set<PerfilUsuario>()
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.UsuarioId == usuarioId);
 
-        // 2. El cambio de estado lo decide la entidad (con las reglas de TransicionesResumen).
-        if (!resumen.CambiarEstado(EstadoResumen.Cerrado))
-            return Resultado.Error("El día no se puede cerrar en su estado actual.");
+        if (perfil == null)
+            return Resultado.Error("Primero crea tu perfil.");
 
-        // 3. Se guarda el nuevo estado.
+        // 3. Se restan los valores de la comida del resumen y se recalcula el estado.
+        ResumenDiario resumen = registro.ResumenDiario;
+        resumen.CaloriasAcumuladas = RestarValor(resumen.CaloriasAcumuladas, registro.Calorias);
+        resumen.ProteinasAcumuladas = RestarValor(resumen.ProteinasAcumuladas, registro.Proteinas);
+        resumen.CarbohidratosAcumulados = RestarValor(resumen.CarbohidratosAcumulados, registro.Carbohidratos);
+        resumen.GrasasAcumuladas = RestarValor(resumen.GrasasAcumuladas, registro.Grasas);
+        resumen.RecalcularEstado(perfil);
+
+        // 4. Se borra la comida y se guarda todo junto.
+        _db.Set<RegistroComida>().Remove(registro);
         await _db.SaveChangesAsync();
 
-        return Resultado.Ok("Día cerrado.");
+        return Resultado.Ok("Comida eliminada.");
+    }
+
+    // Resta un valor evitando que quede un negativo o un residuo decimal mínimo.
+    private static double RestarValor(double total, double valor)
+    {
+        double resultado = total - valor;
+        return resultado < 0.000001 ? 0 : resultado;
     }
 
     // Devuelve el historial de resúmenes del usuario.
@@ -170,16 +188,16 @@ public class ServicioResumen
         return promedio;
     }
 
-    // Devuelve el resumen de hoy, el perfil y las comidas registradas, todo junto.
-    // Si el usuario no tiene resumen de hoy o no tiene perfil, devuelve null.
-    public async Task<DatosDia?> ObtenerHoyAsync(int usuarioId)
+    // Devuelve el resumen de una fecha (hoy por defecto), el perfil y las comidas registradas, todo junto.
+    // Si el usuario no tiene resumen ese día o no tiene perfil, devuelve null.
+    public async Task<DatosDia?> ObtenerHoyAsync(int usuarioId, DateOnly? fecha = null)
     {
-        DateOnly hoy = DateOnly.FromDateTime(DateTime.Now);
+        DateOnly dia = fecha ?? DateOnly.FromDateTime(DateTime.Now);
 
-        // 1. El resumen del día de hoy (solo lectura).
+        // 1. El resumen del día pedido (solo lectura).
         ResumenDiario? resumen = await _db.Set<ResumenDiario>()
             .AsNoTracking()
-            .FirstOrDefaultAsync(r => r.UsuarioId == usuarioId && r.Fecha == hoy);
+            .FirstOrDefaultAsync(r => r.UsuarioId == usuarioId && r.Fecha == dia);
 
         if (resumen == null)
             return null;
