@@ -163,7 +163,7 @@ public class CargadorCatalogoUsdaTests
     }
 
     [Fact]
-    public async Task CargarDesdeJsonAsync_RecursoEmbebidoReal_TraeMasDe7000Alimentos()
+    public async Task CargarDesdeJsonAsync_RecursoEmbebidoReal_TraeEntre300Y400AlimentosEnEspanol()
     {
         using var db = CrearContexto();
         var cargador = new CargadorCatalogoUsda(db);
@@ -172,8 +172,21 @@ public class CargadorCatalogoUsdaTests
         var resultado = await cargador.CargarDesdeJsonAsync(json);
 
         Assert.True(resultado.Exito);
-        int total = await db.Set<Alimento>().CountAsync();
-        Assert.True(total > 7000, $"Se esperaban más de 7,000 alimentos, pero se cargaron {total}.");
-        Assert.False(await db.Set<Alimento>().AnyAsync(a => a.UsuarioCreadorId != null));
+        List<Alimento> alimentos = await db.Set<Alimento>().ToListAsync();
+        Assert.InRange(alimentos.Count, 300, 400);
+        Assert.DoesNotContain(alimentos, a => a.UsuarioCreadorId != null);
+
+        HashSet<string> nombres = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Assert.All(alimentos, a =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(a.Nombre));
+            Assert.True(nombres.Add(a.Nombre), $"Nombre duplicado: {a.Nombre}");
+            Assert.True(a.CaloriasPor100g >= 0 && a.ProteinaPor100g >= 0 &&
+                        a.CarbohidratosPor100g >= 0 && a.GrasasPor100g >= 0);
+        });
+
+        Assert.Contains(alimentos, a => a.Nombre == "Mangú");
+        Assert.Contains(alimentos, a => a.Nombre == "Sancocho dominicano");
+        Assert.Contains(alimentos, a => a.Nombre == "Tostones");
     }
 }

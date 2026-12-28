@@ -148,7 +148,7 @@ app.UseAuthorization();
 app.MapControllers();
 
 // El catálogo se carga cuando la Api ya está escuchando, para que el arranque no espere
-// a insertar ~7,800 alimentos. Es idempotente: si ya existen, no inserta nada.
+// a insertar los alimentos. Es idempotente: si ya existen, no inserta nada.
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     _ = Task.Run(async () =>
