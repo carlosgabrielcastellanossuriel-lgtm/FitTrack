@@ -1,11 +1,7 @@
-using FitTrack.Core.Auditoria;
 using FitTrack.Core.Configuracion;
 using FitTrack.Core.Correos;
 using FitTrack.Core.Datos;
-using FitTrack.Core.Documentos;
 using FitTrack.Core.Notificaciones;
-using FitTrack.Core.Permisos;
-using FitTrack.Core.Reportes;
 using FitTrack.Core.Usuarios;
 using FitTrack.Negocio.Alimentos;
 using FitTrack.Negocio.Perfiles;
@@ -31,9 +27,6 @@ builder.Services.AddScoped<ServicioRegistro>();
 builder.Services.AddScoped<ServicioSesion>();
 builder.Services.AddScoped<ServicioContrasena>();
 builder.Services.AddScoped<ServicioAdministracion>();
-builder.Services.AddScoped<ServicioPermisos>();
-builder.Services.AddScoped<ServicioReportes>();
-builder.Services.AddScoped<ServicioAuditoria>();
 ContextoBD.EntidadesNegocio.Add(typeof(PerfilUsuario));// Le dice a EF que PerfilUsuario (del proyecto Negocio) también es una tabla.
 ContextoBD.EntidadesNegocio.Add(typeof(Alimento));// Le dice a EF que Alimento (del proyecto Negocio) también es una tabla.
 ContextoBD.EntidadesNegocio.Add(typeof(RegistroComida));// Le dice a EF que RegistroComida (del proyecto Negocio) también es una tabla.
@@ -41,7 +34,6 @@ builder.Services.AddScoped<ServicioPerfil>();
 builder.Services.AddScoped<ServicioAlimento>();
 builder.Services.AddScoped<CargadorCatalogoUsda>();
 builder.Services.AddScoped<ServicioResumen>();
-builder.Services.AddScoped<ServicioDocumentos>();
 
 builder.Services.AddControllers();
 

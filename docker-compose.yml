@@ -30,12 +30,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    volumes:
-      # Los documentos subidos se guardan fuera del contenedor.
-      - fittrack_documentos:/app/documentos
     environment:
       ConnectionStrings__DefaultConnection: Server=db;Database=FitTrackDB;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True;
-      FITTRACK_RUTA_DOCUMENTOS: /app/documentos
       FITTRACK_URL_BASE: ${FITTRACK_URL_BASE:-http://localhost:5262}
       FITTRACK_ADMIN_CORREO: ${FITTRACK_ADMIN_CORREO}
       FITTRACK_ADMIN_CLAVE: ${FITTRACK_ADMIN_CLAVE}
@@ -80,4 +76,3 @@ services:
 
 volumes:
   fittrack_sqldata:
-  fittrack_documentos:

@@ -10,7 +10,6 @@ import {
 } from 'recharts'
 import { llamarApi } from '../api.js'
 import Aviso from '../componentes/Aviso.jsx'
-import Boton from '../componentes/Boton.jsx'
 import Cargando from '../componentes/Cargando.jsx'
 import EtiquetaEstado from '../componentes/EtiquetaEstado.jsx'
 import Tarjeta from '../componentes/Tarjeta.jsx'
@@ -41,28 +40,15 @@ function fechaCorta(fecha) {
 function Historial() {
   const [cargando, setCargando] = useState(true)
   const [historial, setHistorial] = useState([])
-  const [sinPermiso, setSinPermiso] = useState(false)
   const [errorCarga, setErrorCarga] = useState('')
-
-  // Solicitud del permiso VerEstadisticas.
-  const [mensajePermiso, setMensajePermiso] = useState('')
-  const [errorPermiso, setErrorPermiso] = useState('')
-  const [solicitando, setSolicitando] = useState(false)
 
   async function cargar() {
     try {
       const datos = await llamarApi('/api/resumen/historial')
       setHistorial(datos)
-      setSinPermiso(false)
       setErrorCarga('')
     } catch (e) {
-      // El 403 significa que falta el permiso, no que la pantalla esté rota.
-      if (e.estado === 403) {
-        setSinPermiso(true)
-        setErrorCarga('')
-      } else {
-        setErrorCarga(e.message)
-      }
+      setErrorCarga(e.message)
     } finally {
       setCargando(false)
     }
@@ -71,25 +57,6 @@ function Historial() {
   useEffect(() => {
     cargar()
   }, [])
-
-  async function solicitarPermiso() {
-    setMensajePermiso('')
-    setErrorPermiso('')
-    setSolicitando(true)
-
-    try {
-      const datos = await llamarApi('/api/permisos', {
-        method: 'POST',
-        body: { permiso: 'VerEstadisticas' },
-      })
-
-      setMensajePermiso(datos.mensaje)
-    } catch (e) {
-      setErrorPermiso(e.message)
-    } finally {
-      setSolicitando(false)
-    }
-  }
 
   if (cargando) return <Cargando />
 
@@ -106,22 +73,7 @@ function Historial() {
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Historial</h1>
 
-      {sinPermiso ? (
-        <Tarjeta className="space-y-4">
-          <h2 className="text-lg font-semibold">Necesitas el permiso Ver estadísticas</h2>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            El historial de tus días está protegido por el permiso VerEstadisticas. Puedes
-            solicitarlo y un administrador lo revisará.
-          </p>
-
-          {mensajePermiso && <Aviso tipo="exito">{mensajePermiso}</Aviso>}
-          {errorPermiso && <Aviso>{errorPermiso}</Aviso>}
-
-          <Boton onClick={solicitarPermiso} cargando={solicitando} disabled={solicitando}>
-            {solicitando ? 'Enviando...' : 'Solicitar permiso'}
-          </Boton>
-        </Tarjeta>
-      ) : historial.length === 0 ? (
+      {historial.length === 0 ? (
         <Tarjeta>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             Aún no hay días registrados en tu historial.

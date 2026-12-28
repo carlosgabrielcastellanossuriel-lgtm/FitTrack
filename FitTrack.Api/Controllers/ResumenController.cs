@@ -92,14 +92,11 @@ public class ResumenController : ControllerBase
         return r.Exito ? Ok(new { mensaje = r.Mensaje }) : BadRequest(new { mensaje = r.Mensaje });
     }
 
-    // GET /api/resumen/historial   (requiere el permiso VerEstadisticas)
+    // GET /api/resumen/historial
     [HttpGet("historial")]
     public async Task<IActionResult> Historial()
     {
-        List<ResumenDiario>? resumenes = await _resumen.HistorialAsync(UsuarioActual);
-
-        if (resumenes == null)
-            return StatusCode(403, new { mensaje = "No tienes permiso." });
+        List<ResumenDiario> resumenes = await _resumen.HistorialAsync(UsuarioActual);
 
         // Solo se copian los campos que se muestran al cliente.
         var lista = resumenes.Select(r => new
@@ -115,7 +112,7 @@ public class ResumenController : ControllerBase
         return Ok(lista);
     }
 
-    // GET /api/resumen/promedio?periodo=semana|mes   (requiere el permiso VerEstadisticas)
+    // GET /api/resumen/promedio?periodo=semana|mes
     [HttpGet("promedio")]
     public async Task<IActionResult> Promedio([FromQuery] string? periodo)
     {
@@ -129,10 +126,7 @@ public class ResumenController : ControllerBase
         else
             return BadRequest(new { mensaje = "Periodo no válido. Usa semana o mes." });
 
-        PromedioPeriodo? promedio = await _resumen.PromedioAsync(UsuarioActual, dias);
-
-        if (promedio == null)
-            return StatusCode(403, new { mensaje = "No tienes permiso." });
+        PromedioPeriodo promedio = await _resumen.PromedioAsync(UsuarioActual, dias);
 
         return Ok(new
         {

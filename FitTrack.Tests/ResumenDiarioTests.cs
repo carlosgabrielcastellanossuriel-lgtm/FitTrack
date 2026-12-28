@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using FitTrack.Core.Correos;
 using FitTrack.Core.Datos;
 using FitTrack.Core.Notificaciones;
-using FitTrack.Core.Permisos;
 using FitTrack.Core.Usuarios;
 using FitTrack.Negocio.Perfiles;
 using FitTrack.Negocio.Resumenes;
@@ -13,11 +12,8 @@ namespace FitTrack.Tests;
 
 public class ResumenDiarioTests
 {
-    private static ServicioPermisos CrearServicioPermisos(ContextoBD db)
-        => new ServicioPermisos(db, new ServicioNotificaciones(db, new ServicioColaCorreo(db)));
-
-    private static ServicioResumen CrearServicioResumen(ContextoBD db, ServicioPermisos permisos)
-        => new ServicioResumen(db, permisos, new ServicioNotificaciones(db, new ServicioColaCorreo(db)));
+    private static ServicioResumen CrearServicioResumen(ContextoBD db)
+        => new ServicioResumen(db, new ServicioNotificaciones(db, new ServicioColaCorreo(db)));
 
     // Registra ResumenDiario como tabla del contexto antes de que corran las pruebas.
     [ModuleInitializer]
@@ -207,80 +203,11 @@ public class ResumenDiarioTests
     }
 
     [Fact]
-    public async Task Historial_SinPermisoAprobado_SeRechaza()
-    {
-        // Preparar
-        ContextoBD db = CrearContexto();
-        Usuario admin = CrearUsuario(db, 1, Rol.Administrador);
-        Usuario estandar = CrearUsuario(db, 2, Rol.Estandar);
-
-        ServicioPermisos permisos = CrearServicioPermisos(db);
-        await permisos.CrearAsync(estandar, Permiso.VerEstadisticas);   // queda pendiente, sin aprobar
-
-        ServicioResumen resumen = CrearServicioResumen(db, permisos);
-
-        // Actuar
-        List<ResumenDiario>? historial = await resumen.HistorialAsync(estandar);
-
-        // Verificar
-        Assert.Null(historial);
-    }
-
-    [Fact]
-    public async Task Historial_ConPermisoAprobadoPorAdmin_SePermite()
-    {
-        // Preparar
-        ContextoBD db = CrearContexto();
-        Usuario admin = CrearUsuario(db, 1, Rol.Administrador);
-        Usuario estandar = CrearUsuario(db, 2, Rol.Estandar);
-
-        ServicioPermisos permisos = CrearServicioPermisos(db);
-        await permisos.CrearAsync(estandar, Permiso.VerEstadisticas);
-
-        int idSolicitud = db.SolicitudesPermiso.First().Id;
-        await permisos.AprobarAsync(idSolicitud, admin);
-
-        ServicioResumen resumen = CrearServicioResumen(db, permisos);
-
-        // Actuar
-        List<ResumenDiario>? historial = await resumen.HistorialAsync(estandar);
-
-        // Verificar
-        Assert.NotNull(historial);
-    }
-
-    [Fact]
-    public async Task Promedio_SinPermisoAprobado_DevuelveNull()
+    public async Task Promedio_DosResumenesEnRango_PromediaCalorias()
     {
         // Preparar
         ContextoBD db = CrearContexto();
         Usuario estandar = CrearUsuario(db, 1, Rol.Estandar);
-
-        ServicioPermisos permisos = CrearServicioPermisos(db);
-        await permisos.CrearAsync(estandar, Permiso.VerEstadisticas);   // queda pendiente, sin aprobar
-
-        ServicioResumen resumen = CrearServicioResumen(db, permisos);
-
-        // Actuar
-        PromedioPeriodo? promedio = await resumen.PromedioAsync(estandar, 7);
-
-        // Verificar
-        Assert.Null(promedio);
-    }
-
-    [Fact]
-    public async Task Promedio_ConPermisoYDosResumenesEnRango_PromediaCalorias()
-    {
-        // Preparar
-        ContextoBD db = CrearContexto();
-        Usuario admin = CrearUsuario(db, 1, Rol.Administrador);
-        Usuario estandar = CrearUsuario(db, 2, Rol.Estandar);
-
-        ServicioPermisos permisos = CrearServicioPermisos(db);
-        await permisos.CrearAsync(estandar, Permiso.VerEstadisticas);
-
-        int idSolicitud = db.SolicitudesPermiso.First().Id;
-        await permisos.AprobarAsync(idSolicitud, admin);
 
         DateOnly hoy = DateOnly.FromDateTime(DateTime.Now);
 
@@ -298,13 +225,12 @@ public class ResumenDiarioTests
 
         await db.SaveChangesAsync();
 
-        ServicioResumen resumen = CrearServicioResumen(db, permisos);
+        ServicioResumen resumen = CrearServicioResumen(db);
 
         // Actuar
-        PromedioPeriodo? promedio = await resumen.PromedioAsync(estandar, 7);
+        PromedioPeriodo promedio = await resumen.PromedioAsync(estandar, 7);
 
         // Verificar
-        Assert.NotNull(promedio);
         Assert.Equal(2, promedio.DiasRegistrados);
         Assert.Equal(1500, promedio.Calorias);
     }
@@ -314,14 +240,7 @@ public class ResumenDiarioTests
     {
         // Preparar
         ContextoBD db = CrearContexto();
-        Usuario admin = CrearUsuario(db, 1, Rol.Administrador);
-        Usuario estandar = CrearUsuario(db, 2, Rol.Estandar);
-
-        ServicioPermisos permisos = CrearServicioPermisos(db);
-        await permisos.CrearAsync(estandar, Permiso.VerEstadisticas);
-
-        int idSolicitud = db.SolicitudesPermiso.First().Id;
-        await permisos.AprobarAsync(idSolicitud, admin);
+        Usuario estandar = CrearUsuario(db, 1, Rol.Estandar);
 
         DateOnly hoy = DateOnly.FromDateTime(DateTime.Now);
 
@@ -341,13 +260,12 @@ public class ResumenDiarioTests
 
         await db.SaveChangesAsync();
 
-        ServicioResumen resumen = CrearServicioResumen(db, permisos);
+        ServicioResumen resumen = CrearServicioResumen(db);
 
         // Actuar
-        PromedioPeriodo? promedio = await resumen.PromedioAsync(estandar, 7);
+        PromedioPeriodo promedio = await resumen.PromedioAsync(estandar, 7);
 
         // Verificar
-        Assert.NotNull(promedio);
         Assert.Equal(1, promedio.DiasRegistrados);
         Assert.Equal(1000, promedio.Calorias);
     }
@@ -357,22 +275,14 @@ public class ResumenDiarioTests
     {
         // Preparar
         ContextoBD db = CrearContexto();
-        Usuario admin = CrearUsuario(db, 1, Rol.Administrador);
-        Usuario estandar = CrearUsuario(db, 2, Rol.Estandar);
+        Usuario estandar = CrearUsuario(db, 1, Rol.Estandar);
 
-        ServicioPermisos permisos = CrearServicioPermisos(db);
-        await permisos.CrearAsync(estandar, Permiso.VerEstadisticas);
-
-        int idSolicitud = db.SolicitudesPermiso.First().Id;
-        await permisos.AprobarAsync(idSolicitud, admin);
-
-        ServicioResumen resumen = CrearServicioResumen(db, permisos);
+        ServicioResumen resumen = CrearServicioResumen(db);
 
         // Actuar
-        PromedioPeriodo? promedio = await resumen.PromedioAsync(estandar, 7);
+        PromedioPeriodo promedio = await resumen.PromedioAsync(estandar, 7);
 
         // Verificar
-        Assert.NotNull(promedio);
         Assert.Equal(0, promedio.DiasRegistrados);
         Assert.Equal(0, promedio.Calorias);
         Assert.Equal(0, promedio.Proteinas);

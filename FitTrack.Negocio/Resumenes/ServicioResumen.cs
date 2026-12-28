@@ -1,6 +1,5 @@
 using FitTrack.Core.Datos;
 using FitTrack.Core.Notificaciones;
-using FitTrack.Core.Permisos;
 using FitTrack.Core.Usuarios;
 using FitTrack.Negocio.Alimentos;
 using FitTrack.Negocio.Perfiles;
@@ -11,13 +10,11 @@ namespace FitTrack.Negocio.Resumenes;
 public class ServicioResumen
 {
     private readonly ContextoBD _db;
-    private readonly ServicioPermisos _permisos;
     private readonly ServicioNotificaciones _notificaciones;
 
-    public ServicioResumen(ContextoBD db, ServicioPermisos permisos, ServicioNotificaciones notificaciones)
+    public ServicioResumen(ContextoBD db, ServicioNotificaciones notificaciones)
     {
         _db = db;
-        _permisos = permisos;
         _notificaciones = notificaciones;
     }
 
@@ -119,11 +116,9 @@ public class ServicioResumen
         return Resultado.Ok("Día cerrado.");
     }
 
-    // Devuelve el historial de resúmenes del usuario. Solo con el permiso VerEstadisticas.
-    public async Task<List<ResumenDiario>?> HistorialAsync(Usuario usuario)
+    // Devuelve el historial de resúmenes del usuario.
+    public async Task<List<ResumenDiario>> HistorialAsync(Usuario usuario)
     {
-        if (!await _permisos.TieneAsync(usuario.Id, Permiso.VerEstadisticas)) return null;
-
         // AsNoTracking: solo se lee, EF no necesita vigilar estos objetos.
         return await _db.Set<ResumenDiario>()
             .AsNoTracking()
@@ -132,11 +127,9 @@ public class ServicioResumen
             .ToListAsync();
     }
 
-    // Promedia los acumulados de los últimos días. Solo con el permiso VerEstadisticas.
-    public async Task<PromedioPeriodo?> PromedioAsync(Usuario usuario, int dias)
+    // Promedia los acumulados de los últimos días.
+    public async Task<PromedioPeriodo> PromedioAsync(Usuario usuario, int dias)
     {
-        if (!await _permisos.TieneAsync(usuario.Id, Permiso.VerEstadisticas)) return null;
-
         // El rango va desde hoy menos (dias - 1) hasta hoy.
         DateOnly hoy = DateOnly.FromDateTime(DateTime.Now);
         DateOnly desde = hoy.AddDays(-(dias - 1));
@@ -175,48 +168,6 @@ public class ServicioResumen
         }
 
         return promedio;
-    }
-
-    // Cuenta los días agrupados por estado y promedia sus calorías.
-    // El Administrador ve los días de todos; cualquier otro usuario solo los suyos.
-    // Este reporte no exige el permiso VerEstadisticas.
-    public async Task<List<DiasPorEstado>> DiasPorEstadoAsync(Usuario consultante, DateOnly? desde, DateOnly? hasta)
-    {
-        // La regla vive en el servicio, no solo en el controlador (RD-02).
-        if (desde.HasValue && hasta.HasValue && desde.Value > hasta.Value)
-            throw new ArgumentException("La fecha desde no puede ser mayor que hasta.");
-
-        IQueryable<ResumenDiario> consulta = _db.Set<ResumenDiario>().AsNoTracking();
-
-        if (desde.HasValue)
-            consulta = consulta.Where(r => r.Fecha >= desde.Value);
-
-        if (hasta.HasValue)
-            consulta = consulta.Where(r => r.Fecha <= hasta.Value);
-
-        if (consultante.Rol != Rol.Administrador)
-            consulta = consulta.Where(r => r.UsuarioId == consultante.Id);
-
-        // La base de datos agrupa y calcula Count y Average; solo llega una fila por estado.
-        var filas = await consulta
-            .GroupBy(r => r.EstadoActual)
-            .Select(g => new
-            {
-                Estado = g.Key,
-                Dias = g.Count(),
-                Promedio = g.Average(r => r.CaloriasAcumuladas)
-            })
-            .ToListAsync();
-
-        // El redondeo a 1 decimal se hace sobre el promedio ya calculado.
-        return filas
-            .Select(f => new DiasPorEstado
-            {
-                Estado = f.Estado,
-                Dias = f.Dias,
-                PromedioCalorias = Math.Round(f.Promedio, 1)
-            })
-            .ToList();
     }
 
     // Devuelve el resumen de hoy, el perfil y las comidas registradas, todo junto.
@@ -275,12 +226,4 @@ public class PromedioPeriodo
     public double Proteinas { get; set; }
     public double Carbohidratos { get; set; }
     public double Grasas { get; set; }
-}
-
-// Una fila del reporte de días: un estado, cuántos días tuvo y su promedio de calorías.
-public class DiasPorEstado
-{
-    public EstadoResumen Estado { get; set; }
-    public int Dias { get; set; }
-    public double PromedioCalorias { get; set; }
 }
