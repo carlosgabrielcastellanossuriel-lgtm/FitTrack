@@ -15,8 +15,18 @@ function formatear(valor) {
   return Math.round(valor * 10) / 10
 }
 
+// Devuelve la fecha de hoy como AAAA-MM-DD en hora local.
+function fechaDeHoy() {
+  const ahora = new Date()
+  const anio = ahora.getFullYear()
+  const mes = String(ahora.getMonth() + 1).padStart(2, '0')
+  const dia = String(ahora.getDate()).padStart(2, '0')
+  return `${anio}-${mes}-${dia}`
+}
+
 // Pantalla principal: resumen del día, gráficos y registro de comidas.
 function Dashboard() {
+  const [fecha, setFecha] = useState(fechaDeHoy)
   const [cargando, setCargando] = useState(true)
   const [dia, setDia] = useState(null)
   const [noHayDia, setNoHayDia] = useState(false)
@@ -34,19 +44,23 @@ function Dashboard() {
   const [errorComida, setErrorComida] = useState('')
   const [registrando, setRegistrando] = useState(false)
 
-  // Mensajes generales y cierre del día.
+  // Mensajes generales y borrado de comidas.
   const [mensaje, setMensaje] = useState('')
-  const [errorCierre, setErrorCierre] = useState('')
-  const [cerrando, setCerrando] = useState(false)
+  const [errorAccion, setErrorAccion] = useState('')
+  const [eliminandoId, setEliminandoId] = useState(null)
 
-  // Pide el resumen de hoy. El 404 es el estado vacío, no un error.
-  async function cargarHoy() {
+  const esHoy = fecha === fechaDeHoy()
+
+  // Pide el resumen de una fecha. El 404 es el estado vacío, no un error.
+  async function cargarDia(fechaElegida, estaCancelado = () => false) {
     try {
-      const datos = await llamarApi('/api/resumen/hoy')
+      const datos = await llamarApi(`/api/resumen/hoy?fecha=${encodeURIComponent(fechaElegida)}`)
+      if (estaCancelado()) return
       setDia(datos)
       setNoHayDia(false)
       setErrorCarga('')
     } catch (e) {
+      if (estaCancelado()) return
       if (e.estado === 404) {
         setDia(null)
         setNoHayDia(true)
@@ -58,13 +72,22 @@ function Dashboard() {
   }
 
   useEffect(() => {
+    let cancelado = false
+
     async function iniciar() {
-      await cargarHoy()
-      setCargando(false)
+      setCargando(true)
+      setMensaje('')
+      setErrorAccion('')
+      await cargarDia(fecha, () => cancelado)
+      if (!cancelado) setCargando(false)
     }
 
     iniciar()
-  }, [])
+
+    return () => {
+      cancelado = true
+    }
+  }, [fecha])
 
   // Consulta al servidor con espera de ~300 ms al escribir; conserva el alimento ya elegido.
   useEffect(() => {
@@ -95,17 +118,16 @@ function Dashboard() {
     }
   }, [busquedaAlimento])
 
-  const cerrado = dia?.estado === 'Cerrado'
-
   const gramosNumero = Number(gramos)
   const hayPorcion = Boolean(alimentoElegido) && gramos !== '' && gramosNumero > 0
 
   async function registrar(evento) {
     evento.preventDefault()
-    if (!alimentoElegido || !(gramosNumero > 0)) return
+    if (!esHoy || !alimentoElegido || !(gramosNumero > 0)) return
 
     setErrorComida('')
     setMensaje('')
+    setErrorAccion('')
     setRegistrando(true)
 
     try {
@@ -118,7 +140,7 @@ function Dashboard() {
       setBusquedaAlimento('')
       setAlimentoElegido(null)
       setGramos('')
-      await cargarHoy()
+      await cargarDia(fecha)
     } catch (e) {
       setErrorComida(e.message)
     } finally {
@@ -126,24 +148,22 @@ function Dashboard() {
     }
   }
 
-  async function cerrarDia() {
-    const confirmado = window.confirm(
-      '¿Cerrar el día de hoy? No podrás registrar más comidas.',
-    )
+  async function eliminar(comida) {
+    const confirmado = window.confirm(`¿Eliminar «${comida.alimento}» de este día?`)
     if (!confirmado) return
 
-    setErrorCierre('')
+    setErrorAccion('')
     setMensaje('')
-    setCerrando(true)
+    setEliminandoId(comida.id)
 
     try {
-      const datos = await llamarApi('/api/resumen/cerrar', { method: 'POST' })
+      const datos = await llamarApi(`/api/resumen/comida/${comida.id}`, { method: 'DELETE' })
       setMensaje(datos.mensaje)
-      await cargarHoy()
+      await cargarDia(fecha)
     } catch (e) {
-      setErrorCierre(e.message)
+      setErrorAccion(e.message)
     } finally {
-      setCerrando(false)
+      setEliminandoId(null)
     }
   }
 
@@ -152,7 +172,7 @@ function Dashboard() {
   if (errorCarga) {
     return (
       <div className="mx-auto max-w-3xl space-y-4">
-        <h1 className="text-2xl font-semibold">Resumen de hoy</h1>
+        <h1 className="text-2xl font-semibold">Resumen del día</h1>
         <Aviso>{errorCarga}</Aviso>
       </div>
     )
@@ -172,29 +192,30 @@ function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold">Resumen de hoy</h1>
+          <h1 className="text-2xl font-semibold">{esHoy ? 'Resumen de hoy' : 'Resumen del día'}</h1>
           {dia && <EtiquetaEstado estado={dia.estado} />}
         </div>
 
-        <Boton
-          onClick={cerrarDia}
-          cargando={cerrando}
-          disabled={!dia || cerrado || cerrando}
-          title={!dia ? 'Registra una comida antes de cerrar el día.' : undefined}
-        >
-          Cerrar día
-        </Boton>
+        <div className="w-44">
+          <Campo
+            etiqueta="Fecha"
+            tipo="date"
+            value={fecha}
+            max={fechaDeHoy()}
+            onChange={(e) => setFecha(e.target.value || fechaDeHoy())}
+          />
+        </div>
       </div>
 
       {mensaje && <Aviso tipo="exito">{mensaje}</Aviso>}
-      {errorCierre && <Aviso>{errorCierre}</Aviso>}
+      {errorAccion && <Aviso>{errorAccion}</Aviso>}
 
       {noHayDia && (
         <Tarjeta>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            Hoy no has registrado comidas.
+            {esHoy ? 'Hoy no has registrado comidas.' : 'Ese día no tiene comidas registradas.'}
           </p>
         </Tarjeta>
       )}
@@ -271,9 +292,9 @@ function Dashboard() {
         <Tarjeta>
           <h2 className="mb-3 text-lg font-semibold">Registrar comida</h2>
 
-          {cerrado && (
+          {!esHoy && (
             <div className="mb-4">
-              <Aviso>El día está cerrado. No se pueden registrar más comidas.</Aviso>
+              <Aviso>Solo puedes registrar comidas del día de hoy.</Aviso>
             </div>
           )}
 
@@ -296,7 +317,7 @@ function Dashboard() {
               placeholder="Escribe el nombre..."
               value={busquedaAlimento}
               onChange={(e) => setBusquedaAlimento(e.target.value)}
-              disabled={cerrado}
+              disabled={!esHoy}
             />
 
             {alimentoElegido && (
@@ -307,7 +328,7 @@ function Dashboard() {
                   </span>
                   <span className="font-medium">{alimentoElegido.nombre}</span>
                 </div>
-                {!cerrado && (
+                {esHoy && (
                   <button
                     type="button"
                     onClick={() => setAlimentoElegido(null)}
@@ -342,7 +363,7 @@ function Dashboard() {
                           <button
                             key={a.id}
                             type="button"
-                            disabled={cerrado}
+                            disabled={!esHoy}
                             onClick={() => setAlimentoElegido(a)}
                             className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-60 ${
                               seleccionado
@@ -376,7 +397,7 @@ function Dashboard() {
               placeholder="100"
               value={gramos}
               onChange={(e) => setGramos(e.target.value)}
-              disabled={cerrado}
+              disabled={!esHoy}
             />
 
             <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-sm dark:border-zinc-800 dark:bg-zinc-950">
@@ -401,7 +422,7 @@ function Dashboard() {
             <Boton
               tipo="submit"
               cargando={registrando}
-              disabled={cerrado || !hayPorcion || registrando}
+              disabled={!esHoy || !hayPorcion || registrando}
               className="w-full"
             >
               {registrando ? 'Registrando...' : 'Registrar comida'}
@@ -410,15 +431,17 @@ function Dashboard() {
         </Tarjeta>
 
         <Tarjeta>
-          <h2 className="mb-3 text-lg font-semibold">Comidas de hoy</h2>
+          <h2 className="mb-3 text-lg font-semibold">
+            {esHoy ? 'Comidas de hoy' : 'Comidas del día'}
+          </h2>
 
           {!dia || dia.comidas.length === 0 ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              Hoy no has registrado comidas.
+              {esHoy ? 'Hoy no has registrado comidas.' : 'Ese día no tiene comidas registradas.'}
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] text-left text-sm">
+              <table className="w-full min-w-[600px] text-left text-sm">
                 <thead>
                   <tr className="border-b border-zinc-200 text-xs uppercase text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
                     <th className="py-2 pr-3 font-medium">Alimento</th>
@@ -426,18 +449,29 @@ function Dashboard() {
                     <th className="py-2 pr-3 font-medium">kcal</th>
                     <th className="py-2 pr-3 font-medium">Prot.</th>
                     <th className="py-2 pr-3 font-medium">Carb.</th>
-                    <th className="py-2 font-medium">Grasas</th>
+                    <th className="py-2 pr-3 font-medium">Grasas</th>
+                    <th className="py-2 font-medium">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                  {dia.comidas.map((comida, indice) => (
-                    <tr key={indice}>
+                  {dia.comidas.map((comida) => (
+                    <tr key={comida.id}>
                       <td className="py-2 pr-3">{comida.alimento}</td>
                       <td className="py-2 pr-3">{formatear(comida.gramos)}</td>
                       <td className="py-2 pr-3">{formatear(comida.calorias)}</td>
                       <td className="py-2 pr-3">{formatear(comida.proteinas)}</td>
                       <td className="py-2 pr-3">{formatear(comida.carbohidratos)}</td>
-                      <td className="py-2">{formatear(comida.grasas)}</td>
+                      <td className="py-2 pr-3">{formatear(comida.grasas)}</td>
+                      <td className="py-2">
+                        <button
+                          type="button"
+                          onClick={() => eliminar(comida)}
+                          disabled={eliminandoId === comida.id}
+                          className="text-xs font-medium text-red-600 hover:underline disabled:opacity-50 dark:text-red-400"
+                        >
+                          {eliminandoId === comida.id ? 'Eliminando...' : 'Eliminar'}
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

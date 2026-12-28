@@ -12,10 +12,6 @@ const ESTADOS = {
     texto: 'Excedido',
     clases: 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300',
   },
-  Cerrado: {
-    texto: 'Cerrado',
-    clases: 'bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300',
-  },
 }
 
 function EtiquetaEstado({ estado }) {
