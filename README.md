@@ -127,12 +127,12 @@ cd FitTrack.Web; npm install; npm run dev
 
 Este recorrido cubre todo lo que hace la aplicación, en el orden en que lo usa una persona nueva:
 
-1. **Preparar la base y el Administrador.** Aplica las migraciones y define `FITTRACK_ADMIN_CORREO` y `FITTRACK_ADMIN_CLAVE` antes de arrancar la Api. Al iniciar se crea (si no existe) un Administrador ya activo. El catálogo USDA se carga en segundo plano.
+1. **Preparar la base y el Administrador.** Aplica las migraciones y define `FITTRACK_ADMIN_CORREO` y `FITTRACK_ADMIN_CLAVE` antes de arrancar la Api. Al iniciar se crea (si no existe) un Administrador ya activo. El catálogo de alimentos se carga en segundo plano.
 2. **Registro.** `POST /api/auth/registro` con `{ "correo", "clave" }` crea una cuenta **inactiva** y encola el correo de activación.
 3. **Activación.** El usuario abre el enlace `GET /api/auth/activar?token=...` del correo. Sin SMTP real, ejecuta el Enviador con `SMTP_MODO=consola` y copia el enlace de los logs (ver [Contenedor](#contenedor)). Si el enlace vence, `POST /api/auth/reenviar-activacion` genera uno nuevo.
 4. **Inicio de sesión.** `POST /api/auth/login` con `{ "correo", "clave" }` devuelve el token; se envía en cada petición como `Authorization: Bearer <token>`. `GET /api/auth/yo` valida la sesión y `POST /api/auth/logout` la cierra.
 5. **Perfil y metas.** `PUT /api/perfil` guarda peso, altura, edad, sexo, nivel de actividad y objetivo, y calcula calorías y macros. `GET /api/perfil` los devuelve. Sin perfil no se pueden registrar comidas.
-6. **Alimentos.** `GET /api/alimentos?buscar=...` lista los básicos (incluido el catálogo USDA) y los personalizados del usuario. Un Administrador crea básicos con `POST /api/alimentos`; cualquier usuario crea los suyos con `POST /api/alimentos/personalizado`. `PUT` y `DELETE` respetan las reglas de propiedad descritas abajo.
+6. **Alimentos.** `GET /api/alimentos?buscar=...` lista los básicos (incluido el catálogo inicial) y los personalizados del usuario. Un Administrador crea básicos con `POST /api/alimentos`; cualquier usuario crea los suyos con `POST /api/alimentos/personalizado`. `PUT` y `DELETE` respetan las reglas de propiedad descritas abajo.
 7. **Comidas y resumen del día.** `POST /api/resumen/comida` con `{ "alimentoId", "gramos" }` acumula la porción en el `ResumenDiario` de hoy y lo pasa a `DentroDeMeta` o `Excedido` según corresponda. `GET /api/resumen/hoy` muestra consumido, metas, restante y las comidas del día.
 8. **Cierre del día.** Es una acción del usuario: `POST /api/resumen/cerrar` pasa el día a `Cerrado` (estado terminal) y desde ese momento no admite más comidas.
 9. **Permisos.** Un usuario `Estandar` solicita `ExportarDatos` o `VerEstadisticas` con `POST /api/permisos`. Un Administrador las revisa en `GET /api/permisos/pendientes` y las resuelve con `POST /api/permisos/{id}/aprobar` o `POST /api/permisos/{id}/rechazar`.
@@ -571,16 +571,12 @@ Todas requieren sesión (`Authorization: Bearer <token>`). Los cuerpos van en el
 | Promedios semanal y mensual | `GET /api/resumen/promedio?periodo=semana\|mes` | Usuarios con el permiso `VerEstadisticas` | `semana` = 7 días, `mes` = 30 días → `200 OK` con `{ "periodo": "semana", "diasRegistrados": 2, "promedio": { "calorias": 1500, "proteinas": 120.5, "carbohidratos": 180, "grasas": 55.3 } }`. Sin el permiso: `403 Forbidden` `{ "mensaje": "No tienes permiso." }`. |
 | Ver resumen del día | `GET /api/resumen/hoy` | Cualquier usuario con sesión | Sin cuerpo → `200 OK` con `fecha`, `estado`, `consumido`, `metas`, `restante` y las comidas de hoy. `404 NotFound` `{ "mensaje": "Hoy no has registrado comidas." }` si todavía no hay resumen de hoy. |
 
-## Catálogo de alimentos (USDA SR Legacy)
+## Catálogo de alimentos
 
-FitTrack incluye un catálogo inicial de ~7,800 alimentos básicos tomado de **USDA FoodData Central SR Legacy** (abril 2018, dominio público), embebido en `FitTrack.Negocio` (`FitTrack.Negocio/Alimentos/Datos/alimentos-usda-sr-legacy.json`).
+FitTrack incluye un catálogo inicial de unos 365 alimentos básicos en español, con alimentos comunes y platos de República Dominicana, embebido en `FitTrack.Negocio` (`FitTrack.Negocio/Alimentos/Datos/alimentos-usda-sr-legacy.json`). Los alimentos comunes parten de valores de **USDA FoodData Central SR Legacy** (dominio público) traducidos al español, y los platos dominicanos usan valores realistas por 100 g de porción preparada.
 
 * **Carga automática:** al arrancar la Api (después de aplicar migraciones), se carga como alimentos básicos (`UsuarioCreadorId = null`). Los nombres básicos que ya existen en la base de datos se omiten para no duplicar al reiniciar.
-* **Regenerar el archivo:** ejecuta en PowerShell:
-
-  ```powershell
-  powershell -ExecutionPolicy Bypass -File scripts/generar-catalogo-usda.ps1
-  ```
+* **Formato:** arreglo JSON con `nombre`, `calorias`, `proteina`, `carbohidratos` y `grasas` por 100 g.
 
 ## Estado del proyecto
 
@@ -639,7 +635,7 @@ No necesita una base de datos real ni la Api levantada: usa EF Core InMemory y n
 * **Notificaciones y cola de correos:** destinatarios, preferencia de correo, una sola notificación por día excedido y validación del destinatario antes de encolar.
 * **Reportes:** agregación por estado, alcance según rol, rangos de fecha y el límite `DateOnly.MaxValue`.
 * **Auditoría:** cada acción sensible registra valor anterior y nuevo, las contraseñas quedan ocultas y el historial es de solo adición.
-* **Alimentos:** filtro por nombre, límite, orden, aislamiento entre usuarios y catálogo USDA (carga, no duplicación y más de 7000 ítems).
+* **Alimentos:** filtro por nombre, límite, orden, aislamiento entre usuarios y catálogo inicial (carga, no duplicación y entre 300 y 400 ítems en español).
 * **Carga de `.env` (`ArchivoEnv`):** comentarios, comillas y prioridad de las variables ya definidas en el entorno.
 
 La suite incluye las pruebas de regresión de la Asignación 3: `H_01_HastaFechaMaxima_NoLanzaYIncluyeElDia`, `H_02_NotificacionConCorreoInvalido_NoEncolaCorreo` y `H_03_RangoInvertido_LosDosServiciosDeReporteLoRechazan`.
