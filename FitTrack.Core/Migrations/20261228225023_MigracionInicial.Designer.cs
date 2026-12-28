@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace FitTrack.Core.Migrations
 {
     [DbContext(typeof(ContextoBD))]
-    [Migration("20261104222321_AgregarRegistroComida")]
-    partial class AgregarRegistroComida
+    [Migration("20261228225023_MigracionInicial")]
+    partial class MigracionInicial
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -56,12 +56,21 @@ namespace FitTrack.Core.Migrations
                     b.Property<DateTime?>("FechaEnvio")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("FechaUltimoIntento")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Intentos")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UltimoError")
+                        .HasColumnType("nvarchar(max)");
+
                     b.HasKey("Id");
 
                     b.ToTable("CorreosEnCola");
                 });
 
-            modelBuilder.Entity("FitTrack.Core.Permisos.PermisoUsuario", b =>
+            modelBuilder.Entity("FitTrack.Core.Notificaciones.Notificacion", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -69,54 +78,28 @@ namespace FitTrack.Core.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int>("Permiso")
-                        .HasColumnType("int");
+                    b.Property<DateTime>("FechaCreacion")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("Leida")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Mensaje")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<int>("UsuarioId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("UsuarioId", "Permiso")
-                        .IsUnique();
+                    b.HasIndex("UsuarioId");
 
-                    b.ToTable("PermisosUsuario");
-                });
-
-            modelBuilder.Entity("FitTrack.Core.Permisos.SolicitudPermiso", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<int>("Estado")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime>("FechaCreacion")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("FechaResolucion")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("MotivoRechazo")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int>("Permiso")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("ResueltoPorId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("SolicitanteId")
-                        .HasColumnType("int");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SolicitanteId");
-
-                    b.ToTable("SolicitudesPermiso");
+                    b.ToTable("Notificaciones");
                 });
 
             modelBuilder.Entity("FitTrack.Core.Usuarios.Sesion", b =>
@@ -243,6 +226,11 @@ namespace FitTrack.Core.Migrations
 
                     b.Property<int>("IntentosFallidos")
                         .HasColumnType("int");
+
+                    b.Property<bool>("NotificarPorCorreo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<int>("Rol")
                         .HasColumnType("int");
@@ -410,7 +398,7 @@ namespace FitTrack.Core.Migrations
                     b.ToTable("ResumenDiario");
                 });
 
-            modelBuilder.Entity("FitTrack.Core.Permisos.PermisoUsuario", b =>
+            modelBuilder.Entity("FitTrack.Core.Notificaciones.Notificacion", b =>
                 {
                     b.HasOne("FitTrack.Core.Usuarios.Usuario", "Usuario")
                         .WithMany()
@@ -419,17 +407,6 @@ namespace FitTrack.Core.Migrations
                         .IsRequired();
 
                     b.Navigation("Usuario");
-                });
-
-            modelBuilder.Entity("FitTrack.Core.Permisos.SolicitudPermiso", b =>
-                {
-                    b.HasOne("FitTrack.Core.Usuarios.Usuario", "Solicitante")
-                        .WithMany()
-                        .HasForeignKey("SolicitanteId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Solicitante");
                 });
 
             modelBuilder.Entity("FitTrack.Core.Usuarios.Sesion", b =>
